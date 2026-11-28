@@ -122,14 +122,31 @@ def test_lab_operations_match_the_collector_catalogue() -> None:
         *arm.PIM_OPERATIONS,
         *graph.GRAPH_OPERATIONS,
         *graph.PIM_OPERATIONS,
+        *graph.CREDENTIAL_OPERATIONS,
+        *graph.FIC_OPERATIONS,
+        *graph.MEMBERSHIP_OPERATIONS,
     ]
 
 
-def test_the_lab_does_not_read_credential_metadata_or_fics_yet() -> None:
-    """Pending review (2026-11-28): adding the reads to the lab changes the M4 live
-    session's scope counts and its scout digest, so it waits for Daniel."""
+def test_the_lab_reads_every_optional_graph_collector() -> None:
+    """Decided 2026-11-28: the lab scope lists the credential, federated-credential
+    and transitive-membership reads, so M4 session A exercises them (LV-1, LV-2,
+    LV-4, LV-9). Each needs Application.Read.All, which the scout already holds."""
     optional = {*graph.CREDENTIAL_OPERATIONS, *graph.FIC_OPERATIONS, *graph.MEMBERSHIP_OPERATIONS}
-    assert not optional & set(_scope_tf_operations())
+    assert optional <= set(_scope_tf_operations())
+    identities = (LAB / "identities.tf").read_text(encoding="utf-8")
+    grants = re.search(
+        r'resource "azuread_app_role_assignment" "scout_graph" \{.*?concat\(\s*\[(.*?)\]',
+        identities,
+        re.S,
+    )
+    assert grants is not None
+    # No new permission: the scout's Graph grants are the ones it had before.
+    assert re.findall(r'"([^"]+)"', grants[1]) == [
+        "Application.Read.All",
+        "LicenseAssignment.Read.All",
+        "RoleManagement.Read.Directory",
+    ]
 
 
 def test_rendered_scope_is_a_valid_read_only_manifest() -> None:

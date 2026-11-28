@@ -35,6 +35,11 @@ uv run poe lab-down    # destroy
 (default 7). Refresh it with
 `terraform -chdir=lab apply -replace=time_offset.scope_expiry`.
 
+Its scout operations are the collector's whole read catalogue, the optional
+reads included (since 2026-11-28): credential metadata (never values), federated
+identity credentials and transitive group memberships. All of them use the
+scout's existing Graph permissions; `tests/test_lab.py` checks both.
+
 ## Cost alert (M4, decision D7)
 
 `budget.tf` adds a monthly budget on the lab subscription, emailing at 50% and

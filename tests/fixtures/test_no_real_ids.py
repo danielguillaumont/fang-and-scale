@@ -26,6 +26,10 @@ SCANNED_FILES = [ROOT / "scope.example.yaml"]
 SECRET_KEY_RE = re.compile(
     r'"(secretText|clientSecret|client_secret|password|access_token|refresh_token)"\s*:\s*"(?!REDACTED)'
 )
+CREDENTIAL_FIELD_RE = re.compile(r'"(key|customKeyIdentifier|hint)"\s*:\s*"(?!REDACTED")')
+"""Fields of a Graph keyCredential/passwordCredential the recorder redacts
+(``fns.fixtures.sanitize.REDACT_KEYS``). The lab scope reads credential metadata
+since 2026-11-28, so M4 session A's A4b relies on this scan (LV-1)."""
 
 
 def _files() -> list[Path]:
@@ -59,6 +63,18 @@ def test_fixture_file_has_no_real_identifiers(path: Path) -> None:
     assert "onmicrosoft.com" not in text.lower()
     assert not JWT_RE.search(text)
     assert not SECRET_KEY_RE.search(text)
+    assert not CREDENTIAL_FIELD_RE.search(text)
+
+
+def test_the_credential_field_scan_catches_an_unredacted_value() -> None:
+    from fns.fixtures.sanitize import REDACT_KEYS
+
+    assert {"key", "customKeyIdentifier", "hint"} <= REDACT_KEYS
+    for field in ("key", "customKeyIdentifier", "hint"):
+        assert CREDENTIAL_FIELD_RE.search(f'{{"{field}": "MIIC"}}'), field
+        assert not CREDENTIAL_FIELD_RE.search(f'{{"{field}": "REDACTED"}}'), field
+        assert not CREDENTIAL_FIELD_RE.search(f'{{"{field}": null}}'), field
+    assert CREDENTIAL_FIELD_RE.search('{"hint": "REDACTEDabc"}')
 
 
 def test_idmap_files_are_gitignored() -> None:

@@ -166,7 +166,8 @@ endpoints that no longer exist.
    expected count, worked out from the `.tf` files (M1 had 34; M2 added a Graph
    grant). A plan with a different count is a stop. Type `yes`.
 4. **You:** `uv run fns scope check scope.lab.yaml`: lab tenant, subscription,
-   `rg-fns-lab`, 17 scout and 6 prove operations, expiry 7 days out. Then wait
+   `rg-fns-lab`, 21 scout and 6 prove operations (17 until the optional reads
+   joined the lab scope, 2026-11-28), expiry 7 days out. Then wait
    about 10 minutes for the Graph grants to show up in tokens.
 5. **You:** scout once as yourself and once as `sp-fns-scout` (M1 steps 5 to 8,
    with a 1-day certificate). Record the scout run as `fixtures/lab-run-4`.

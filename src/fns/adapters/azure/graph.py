@@ -49,7 +49,7 @@ Optional, like PIM: the collector runs only for the ones a scope lists, so scope
 and recordings made before they existed replay unchanged. Application.Read.All
 (already granted to the scout) is the least-privileged application permission for
 both (Microsoft Learn, "Get application" and "Get servicePrincipal", read
-2026-11-28). The lab scope does not list them yet."""
+2026-11-28). The lab scope lists them (decided 2026-11-28)."""
 CREDENTIAL_SELECT: Final = "id,keyCredentials,passwordCredentials"
 """A list never returns ``keyCredentials`` (only a single-object read with ``$select``
 does), and that read also returns ``key``, the public certificate data. The parser

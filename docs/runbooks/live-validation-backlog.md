@@ -25,3 +25,26 @@ the documentation cited here, and strike the row through with the date.
 | LV-13 | Conditional access (design only, deferred 2026-11-28) | Option C: which service plans carry Workload Identities Premium, by ID, and whether a policy outlives a lapsed licence | Plan IDs from Microsoft's licensing reference with the date read; until the second question is answered, a lapsed licence is not evidence | [Conditional Access for workload identities](https://learn.microsoft.com/en-us/entra/identity/conditional-access/workload-identity) |
 | LV-14 | Scenario gallery (`docs/scenarios`) | Before a scenario is described as more than modeled: build its misconfiguration in the lab (e.g. scenario 3, Storage Account Key Operator on a storage account) and run `fns prove` with the compromised identity | The modeled path is observed (or the difference is recorded in FINDINGS); until then each scenario stays FIXTURE, rung 1 | The Learn pages each scenario's README cites |
 | LV-15 | GitHub Action from another repository (`docs/ACTION.md`) | After the next release tag: copy `docs/examples/blast-radius.yml` into a separate test repository with the release's commit SHA, open a pull request, push twice | The job installs fns from the action checkout and exits as the bundled contract says (exit-code 1, labelled FIXTURE); one comment, edited on the second push, not two | [Creating a composite action](https://docs.github.com/en/actions/sharing-automations/creating-actions/creating-a-composite-action), [Security hardening: pin to a full-length commit SHA](https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions#using-third-party-actions) |
+
+## Which M4 session checks what (since 2026-11-28)
+
+The lab scope (`lab/scope.tf`) lists the credential, federated-credential and
+transitive-membership reads, so every scout in the
+[M4 runbook](m4-live-run.md) runs them. Nothing else here needs a block of its
+own in that runbook.
+
+| Row | Session A | Session B | Later M4 scouts (D1b, D4a) | Left after M4 |
+| --- | --- | --- | --- | --- |
+| LV-1 | **yes**: A3c reads the scout's own A3b certificate; A4b's scan fails on an unredacted `key`, `customKeyIdentifier` or `hint` | no | again (lab-run-5) | `secretText` is null: only a password credential shows it, and the lab has none |
+| LV-2 | **yes**: A3c, both reads with the scout's current permissions | no | again | nothing |
+| LV-4 | **partly**: A3c, the list succeeds for every lab application with Application.Read.All | no | again | the row shape and `description` left out: only if `github_repository` is set (the scout's `github-main` credential), else by hand; `$select` untested |
+| LV-9 | **partly**: A3c and A4b, the cast and `$select` are accepted, `grp-fns-billing` comes back with `isAssignableToRole` | no | again | nested and role-assignable groups: the lab has one plain group |
+| LV-3, LV-5 to LV-8 | no | no | no | by hand, or a lab change (a flexible FIC, a managed-identity FIC and a VM, a GitHub test repository) |
+| LV-10 | no | no | no | needs write permissions: a strike of its own |
+| LV-11 to LV-13 | no | no | no | deferred with the Conditional Access proposal (2026-11-28) |
+| LV-14 | no | no | no | a lab build of each scenario, then `fns prove` |
+| LV-15 | no | no | no | after the v0.2.0 tag, from a separate repository |
+
+Session B scouts nothing (B4's `fns record` reads the exported logs), so it
+validates none of these rows. Session C's reads are S4's strike pre-state, not
+the collectors.
