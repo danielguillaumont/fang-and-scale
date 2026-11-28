@@ -6,7 +6,7 @@ Sanitized API responses recorded from the lab with `fns scout --record` (Phase B
 - The real-to-placeholder mapping (`_idmap.json`) is gitignored and never committed.
 - Anything replayed from here is labelled `FIXTURE`.
 
-Three sets are recorded from the live lab:
+Four sets are recorded from the live lab:
 
 - `lab-run-1`: the M1 run (scout as the lab admin, then as `sp-fns-scout`).
 - `lab-run-2`: the M2 run (2026-11-26), signed in as `sp-fns-scout`, with the
@@ -19,6 +19,11 @@ Three sets are recorded from the live lab:
   That file is sanitized: status and allowlisted error codes only, with no request
   IDs, bodies or principals. Together they are the M3 regression test
   (`tests/fixtures/test_lab_run_3.py`).
+- `lab-run-4`: the M4 session A baseline (2026-11-28), scout only, signed in as
+  `sp-fns-scout` on a rebuilt lab, with the lab scope's optional read-only
+  collectors (credential metadata, federated credentials, group memberships).
+  It has no `contract.fns.yaml` or `probes.json`. Committed after the
+  no-real-IDs scan passed on it; its `_idmap.json` stays local (gitignored).
 
 The `probes.json` in `lab-run-1` and `lab-run-2` holds **hand-written** probe
 results, made for the M3 offline demo before any probe ran live. A replay digest
