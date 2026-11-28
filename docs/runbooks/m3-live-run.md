@@ -216,7 +216,8 @@ create it. Report it, and do not continue.
 $end = (Get-Date).ToUniversalTime().AddHours(23).ToString("yyyy-MM-ddTHH:mm:ss+00:00")
 $agentCred = az ad app credential reset --id $agentId --create-cert --end-date $end --append --display-name fns-m3-probe | ConvertFrom-Json
 
-$certs = @(az ad app credential list --id $agentId --cert | ConvertFrom-Json)
+$certList = az ad app credential list --id $agentId --cert | ConvertFrom-Json
+$certs = @($certList | Where-Object { $_ })   # one item per certificate, in 5.1 and 7
 $limit = (Get-Date).ToUniversalTime().AddHours(24)
 if ($certs.Count -ne 1 -or ([datetime]$certs[0].endDateTime).ToUniversalTime() -gt $limit) {
     Write-Error "STOP: expected exactly one certificate valid for at most 1 day. Go to Emergency cleanup."

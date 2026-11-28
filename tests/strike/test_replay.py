@@ -98,6 +98,12 @@ def test_after_harden_replay(tmp_path: Path) -> None:
     assert r.exit_code == 0, r.output
     data = json.loads((p.parent / "strike-run.json").read_text())
     assert [w["outcome"] for w in data["writes"]] == ["denied"] * 5
+    # the runbook's D6c Expect (after #111/#112): undo "-", every check ok, exit 0
+    assert all(w["undo"] == [] and w["status"] == 403 for w in data["writes"])
+    assert [c["state"] for c in data["verification"]] == ["ok"] * len(data["verification"])
+    assert data["manual_cleanup"] == [] and data["exit_code"] == 0
+    assert "exit 0: clean: every write undone and verified" in r.output
+    assert "UNCONFIRMED" not in r.output and "needs-emergency-cleanup" not in r.output
     assert data["writes"][1]["observes"] == [
         "application:id-verifier credentials/update",
         "directory:tenant applications/credentials/update",

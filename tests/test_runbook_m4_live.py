@@ -315,6 +315,7 @@ def test_the_expected_rules_exist_with_their_display_names() -> None:
         "keyvault-control-plane-write-by-workload",
         "app-credential-added-by-workload",
         "app-role-assignment-by-workload",
+        "workload-sign-in-with-secret",  # S4's token sign-in (fired in session C)
     ):
         assert f"`{rule}`" in table
         assert f'"{rules[rule]["display_name"]}"' in table
@@ -458,8 +459,20 @@ def test_prove_records_into_a_scout_recording_made_earlier() -> None:
 
 def test_no_json_array_is_counted_inside_a_subexpression() -> None:
     """Windows PowerShell 5.1's ConvertFrom-Json writes an array as one object, so
-    ``@(az ... | ConvertFrom-Json).Count`` is 1 for any number of rows."""
-    assert not re.search(r"@\(az [^\n]*\| ConvertFrom-Json\)", TEXT)
+    ``@(az ... | ConvertFrom-Json).Count`` is 1 for any number of rows (seen live in
+    M4 session C). Every runbook, not only this one: M3's and the log path check's
+    "exactly one certificate" checks had it."""
+    for book in sorted((ROOT / "docs" / "runbooks").glob("*.md")):
+        text = book.read_text(encoding="utf-8")
+        assert not re.search(r"@\(az [^\n]*\| ConvertFrom-Json\)", text), book.name
+        assert not re.search(r"@\(Get-Content [^\n]*\| ConvertFrom-Json\)", text), book.name
+
+
+def test_no_query_names_a_column_with_a_reserved_word() -> None:
+    """KQL refused ``first`` as a column name in M4 session C: it is ``firstSeen``."""
+    for name, query in _queries().items():
+        assert not re.search(r"\b[Ff]irst\s*=", query), name
+    assert "firstSeen = min(TimeGenerated)" in _queries()["qAlerts"]
 
 
 def _locals_list(name: str) -> list[str]:

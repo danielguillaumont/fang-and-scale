@@ -183,7 +183,8 @@ $end = (Get-Date).ToUniversalTime().AddHours(23).ToString("yyyy-MM-ddTHH:mm:ss+0
 $scoutCred = az ad app credential reset --id $scoutId --create-cert --end-date $end --append --display-name fns-logcheck | ConvertFrom-Json
 $eventAt = (Get-Date).ToUniversalTime()
 
-$certs = @(az ad app credential list --id $scoutId --cert | ConvertFrom-Json)
+$certList = az ad app credential list --id $scoutId --cert | ConvertFrom-Json
+$certs = @($certList | Where-Object { $_ })   # one item per certificate, in 5.1 and 7
 $limit = (Get-Date).ToUniversalTime().AddHours(24)
 if ($certs.Count -ne 1 -or ([datetime]$certs[0].endDateTime).ToUniversalTime() -gt $limit) {
     Write-Error "STOP: expected exactly one certificate valid for at most 1 day. Go to step 7."

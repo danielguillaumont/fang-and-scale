@@ -1,9 +1,9 @@
 # M4 live run: record, strike, harden, prove the fix
 
-> **Not run yet.** Written 2026-11-27 from `docs/milestones/M4-plan.md`
-> (sessions A to D) and `docs/milestones/M4-strikes-plan.md`. Every `fns`
-> command and every output shown here has been run against the recorded
-> fixtures only. Where the live output may differ, the text says so.
+> **Sessions A to C ran on 2026-11-28** (results in `docs/FINDINGS.md`); session
+> D has not run yet. Written 2026-11-27 from `docs/milestones/M4-plan.md`
+> (sessions A to D) and `docs/milestones/M4-strikes-plan.md`. Outputs shown here
+> come from the recorded fixtures unless the text says they were seen live.
 
 > **Commands that prompt** (`az login`, `lab-up`, `lab-down`, `terraform
 > -chdir=lab apply`) are each in a block of their own, marked **alone**. Paste
@@ -28,6 +28,11 @@ apart from the tenant and subscription you type in each session's first blocks.
 - A block marked **alone** is one line that prompts. Paste only that line, read
   what it shows, and answer it yourself.
 - Lines that say **by hand** are edits or portal checks, not commands.
+- **Counting JSON rows:** in Windows PowerShell 5.1, `ConvertFrom-Json` passes a
+  JSON array on as one object, so wrapping `az ... | ConvertFrom-Json` in `@( )`
+  and taking `.Count` gives `1` however many rows there are (session C). Assign first, then enumerate:
+  `$rows = az ... | ConvertFrom-Json`, then `@($rows | Where-Object { $_ }).Count`.
+  Counting `-o tsv` lines with `@(...)` is fine.
 - Each session starts with its own **0** blocks (sign in, variables, scope) and
   ends with a **Paste back** list. One PowerShell window per session.
 - If a block prints something its **Expect** line does not cover, stop there and
@@ -263,10 +268,10 @@ If the login fails with `AADSTS700027`, wait 3 more minutes and repeat only the
 ```powershell
 az logout
 Remove-Item Env:AZURE_CONFIG_DIR
-foreach ($i in 1..5) {   # Windows can hold the profile briefly
+foreach ($i in 1..12) {  # Windows can hold the profile for a while: up to 2 minutes
     Remove-Item -Recurse -Force $scoutDir -ErrorAction SilentlyContinue
     if (-not (Test-Path $scoutDir)) { break }
-    Start-Sleep -Seconds 3
+    Start-Sleep -Seconds 10
 }
 # A3 checked the list was empty first, so every certificate here is this run's
 foreach ($k in @(az ad app credential list --id $scoutId --cert --query "[].keyId" -o tsv)) {
@@ -475,10 +480,10 @@ grant the agent needs for its normal work is missing.
 Delete the certificate right away:
 
 ```powershell
-foreach ($i in 1..5) {
+foreach ($i in 1..12) {  # up to 2 minutes: session C needed a delayed retry
     Remove-Item -Recurse -Force $agentDir -ErrorAction SilentlyContinue
     if (-not (Test-Path $agentDir)) { break }
-    Start-Sleep -Seconds 3
+    Start-Sleep -Seconds 10
 }
 foreach ($k in @(az ad app credential list --id $agentId --cert --query "[].keyId" -o tsv)) {
     az ad app credential delete --id $agentId --key-id $k --cert
@@ -507,11 +512,12 @@ $qBlob = "StorageBlobLogs | where TimeGenerated > datetime($since) | where Reque
 $qActivity = "AzureActivity | where TimeGenerated > datetime($since) | where Caller in~ ('$agentOid', '$agentId')"
 [IO.File]::WriteAllText((Join-Path $logs "blob.json"), (az monitor log-analytics query -w $ws --analytics-query $qBlob -o json | Out-String))
 [IO.File]::WriteAllText((Join-Path $logs "activity.json"), (az monitor log-analytics query -w $ws --analytics-query $qActivity -o json | Out-String))
-(Get-Content (Join-Path $logs "blob.json") | ConvertFrom-Json).Count   # at least 2
+$blob = Get-Content (Join-Path $logs "blob.json") -Raw | ConvertFrom-Json
+@($blob | Where-Object { $_ }).Count            # at least 2: one per row, in 5.1 and 7
 ```
 
 **Expect:** a number, **at least 2** (the download and the upload). If the blob
-count is 0, wait 15 minutes and run the last three lines again.
+count is 0, wait 15 minutes and run the last four lines again.
 
 ### B4. Record
 
@@ -818,10 +824,10 @@ foreach ($d in $agentDir, $scoutDir) {
     az logout
 }
 Remove-Item Env:AZURE_CONFIG_DIR
-foreach ($i in 1..5) {
+foreach ($i in 1..12) {  # up to 2 minutes: session C needed a delayed retry
     Remove-Item -Recurse -Force $agentDir, $scoutDir -ErrorAction SilentlyContinue
     if (-not ((Test-Path $agentDir) -or (Test-Path $scoutDir))) { break }
-    Start-Sleep -Seconds 3
+    Start-Sleep -Seconds 10
 }
 foreach ($k in @(az ad app credential list --id $agentId --cert --query "[].keyId" -o tsv)) {
     az ad app credential delete --id $agentId --key-id $k --cert
@@ -851,8 +857,8 @@ Test-Path $agentCred.fileWithCertAndPrivateKey
 cleanup](#emergency-cleanup), step 3.
 
 If only `Test-Path $agentDir` prints `True`: in session C the agent's profile
-folder took more than one try to delete (a CLI process still held a file in it).
-Wait 30 seconds, run
+folder needed a delayed retry to delete (a CLI process still held a file in it),
+which is why C5a now tries for up to 2 minutes. Wait another minute, run
 `Remove-Item -Recurse -Force $agentDir -ErrorAction SilentlyContinue` again, then
 the C5b checks again. That is not a stop.
 
@@ -874,7 +880,7 @@ $qS3 = "AuditLogs | where TimeGenerated > datetime($since) | where OperationName
 
 $qS4 = "AuditLogs | where TimeGenerated > datetime($since) | where OperationName in ('Add app role assignment to service principal', 'Remove app role assignment from service principal') | where TargetResources has '$agentOid' | project TimeGenerated, OperationName, Result, By = iff(isnotempty(tostring(InitiatedBy.app.servicePrincipalId)), 'app', 'user')"
 
-$qAlerts = "SecurityAlert | where TimeGenerated > datetime($since) | where AlertName startswith 'fns: ' | summarize First = min(TimeGenerated), Alerts = count() by AlertName"
+$qAlerts = "SecurityAlert | where TimeGenerated > datetime($since) | where AlertName startswith 'fns: ' | summarize firstSeen = min(TimeGenerated), Alerts = count() by AlertName"
 ```
 
 **Expect:** nothing printed.
@@ -889,13 +895,14 @@ do {
     $rows = az monitor log-analytics query -w $ws --analytics-query $qAlerts -o json | ConvertFrom-Json
     $alerts = @($rows | Where-Object { $_ })     # one item per alert, in 5.1 and 7
     "{0:u}  alerts: {1}" -f (Get-Date).ToUniversalTime(), (@($alerts | ForEach-Object { $_.AlertName }) -join "; ")
-    if ($alerts.Count -ge 4) { break }
+    if ($alerts.Count -ge 5) { break }
     Start-Sleep -Seconds 600
 } while ((Get-Date).ToUniversalTime() -lt $deadline)
 ```
 
 **Expect:** one `<time>  alerts: ...` line every 10 minutes, the list growing;
-it stops at four alert names, or after 2 hours. Keep the laptop awake.
+it stops at five alert names (S1 to S4, and S4's token sign-in), or after 2
+hours. Keep the laptop awake.
 
 #### C6c
 
@@ -916,22 +923,29 @@ az monitor log-analytics query -w $ws --analytics-query $qAlerts -o table
 | S2 | `qS2` | two `VAULTS/WRITE`, `Success` (the tag and its undo) | `keyvault-control-plane-write-by-workload`: "fns: Key Vault configuration changed by a monitored workload" |
 | S3 | `qS3` | two rows, `By` = `app`: `Change` = `add`, then `delete` (the undo) | `app-credential-added-by-workload`: "fns: Credential added to an application or service principal by a workload identity" |
 | S4 | `qS4` | `Add app role assignment to service principal`, then `Remove app role assignment from service principal` (the undo), both `By` = `app` | `app-role-assignment-by-workload`: "fns: Graph app role granted by a workload identity" |
+| S4 (token) | `qAlerts` only | the escalation target's sign-in with S3's password | `workload-sign-in-with-secret`: "fns: Monitored workload identity signed in with something other than a key" |
 
-**Detection result per strike:** fired or not, and `First` minus the strike
+**Detection result per strike:** fired or not, and `firstSeen` minus the strike
 time. A strike whose rows arrived but whose rule did not fire within 2 hours is
 a `detection-gap` (PLAN §4). That is a result, not a stop.
 
-- The `SecurityAlert` query has not run live yet. If it fails, or stays empty
-  while the rows are there, open **Incidents** in the Defender portal and paste
-  the alert names and times it shows.
+- The `SecurityAlert` query ran live in session C (once its column was renamed
+  `firstSeen`: `first` is a reserved word). If it fails, or stays empty while the
+  rows are there, open **Incidents** in the Defender portal and paste the alert
+  names and times it shows.
 - The rules run every 15 minutes over the last hour, so up to about 30 minutes on
-  top of the log delay is normal.
+  top of the log delay is normal. Session C saw 6 to 36 minutes from the strike
+  to `firstSeen` (FINDINGS 2026-11-28).
+- `Alerts` above 1 per rule is expected: suppression is off, so a rule alerts
+  again on each 15-minute run while the event is inside its 1-hour window
+  (FINDINGS 2026-11-28; a fix is pending review in DECISIONS).
 
 ### C7. Paste back (session C)
 
 The C1b plan summary line; the C1c `operations`, `strike` and `escalation` lines
 (IDs replaced); the C3a review lines **with the IDs replaced by the lab names**;
-the full C4a output, its IDs replaced the same way, and `$LASTEXITCODE`; the C5b
+the full C4a output, its IDs replaced the same way, and `$LASTEXITCODE`; the C4b
+count; the C5b
 checks; the five C6c outputs and the start time.
 
 ---
@@ -1182,6 +1196,28 @@ write undone and verified`; then `0`.
   FINDINGS entry.
 - **Exit 2, 4 or 5:** as in C4.
 
+Whatever the exit code, run D6d: your own check, as yourself, as C4b was in
+session C. D-1 to D-3 would add passwords, and D-4 and D-5 owners.
+
+#### D6d
+
+```powershell
+Remove-Item Env:AZURE_CONFIG_DIR -ErrorAction SilentlyContinue
+foreach ($n in "app-escalation-target", "id-verifier", "sp-fns-scout") {
+    $appId = az ad app list --display-name $n --query "[0].appId" -o tsv
+    foreach ($k in @(az ad app credential list --id $appId --query "[?starts_with(displayName, 'fns-strike-')].keyId" -o tsv)) {
+        az ad app credential delete --id $appId --key-id $k
+    }
+    "{0}: {1} strike password(s), {2} agent owner(s)" -f $n, @(az ad app credential list --id $appId --query "[?starts_with(displayName, 'fns-strike-')]" -o tsv).Count, @(az ad app owner list --id $appId --query "[?id=='$agentOid']" -o tsv).Count
+}
+```
+
+**Expect:** `app-escalation-target: 0 strike password(s), 1 agent owner(s)` (the
+agent owns it by design), then `id-verifier` and `sp-fns-scout` with `0` and `0`.
+Any other count is a strike leftover: report it with the D6c output. A
+`fns-strike-*` password the loop found was deleted; an agent owner on
+`id-verifier` or `sp-fns-scout` is [Emergency cleanup](#emergency-cleanup) E2c.
+
 ### D7. Prove the fix as the agent, with the D-1 to D-7 evidence
 
 #### D7a
@@ -1253,7 +1289,7 @@ my checks.
 
 The D1b contain summary; the D2a harden proposal and its `plan sha256:` line;
 the D3b plan summary; the D4a contain summary and the four D4b outputs; the D5b
-plan summary, if you ran it; the D6c run output (IDs replaced); the D7a output
+plan summary, if you ran it; the D6c run output (IDs replaced); the three D6d lines; the D7a output
 and exit code; the D8 checks.
 
 ---
@@ -1356,7 +1392,12 @@ $LASTEXITCODE                                    # 0: clean and verified; go to 
 ```
 
 **Expect:** a `cleanup <run id>` table, `verify ok` lines and `0`: go to step 3.
-Exit 5 with `needs-emergency-cleanup`: step 2's S4 block, then E1b again.
+Exit 5 (`needs-emergency-cleanup`, with `verify FAIL` or `verify UNCONFIRMED`):
+do the lines it prints after `needs-emergency-cleanup: do these by hand`, then
+the step 2 block for that object, then E1b again. A `verify UNCONFIRMED` that
+stays means the tool never saw that object (its answer was lost), so it can't
+prove it gone: step 2's own checks decide (each must print `0` or nothing).
+Report it.
 
 To see what the journal holds (no bodies or secrets are in it):
 
@@ -1482,7 +1523,11 @@ two apps, every assignment of the marker role, and the vault tag `fns-strike`.
 ```powershell
 Remove-Item Env:AZURE_CONFIG_DIR -ErrorAction SilentlyContinue
 foreach ($d in (Join-Path $env:TEMP "fns-m4-agent-az"), (Join-Path $env:TEMP "fns-m4-scout-az")) {
-    Remove-Item -Recurse -Force $d -ErrorAction SilentlyContinue
+    foreach ($i in 1..12) {   # up to 2 minutes: Windows can hold the profile for a while
+        Remove-Item -Recurse -Force $d -ErrorAction SilentlyContinue
+        if (-not (Test-Path $d)) { break }
+        Start-Sleep -Seconds 10
+    }
 }
 $agentId = (terraform -chdir=lab output -json billing_agent | ConvertFrom-Json).client_id
 $scoutId = (terraform -chdir=lab output -json scout | ConvertFrom-Json).client_id
