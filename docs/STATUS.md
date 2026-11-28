@@ -1,5 +1,22 @@
 # Status
 
+## M4 session B: live findings (2026-11-28, session in progress)
+
+Daniel is running session B. Claude Code makes no Azure, `az`, Terraform apply or
+`fns scout`/`strike`/`prove` call; code and docs only.
+
+- **Fixed (#110):** Sentinel refused `blob-access-by-workload-or-shared-key`
+  (SEM0208: `between` on the string `StorageBlobLogs.StatusCode`); `lab-up`
+  created 10 of 11 rules. The rule uses `toint(StatusCode)`, the samples carry
+  it as a string, and the offline evaluator now refuses `between` on a string.
+  `lab/detections.json` is regenerated. Next `lab-up` should create the 11th
+  rule. One DECISIONS row, pending review.
+- **Recorded, runbook fix later:** `Microsoft.SecurityInsights` and
+  `Microsoft.OperationsManagement` were `NotRegistered`; Terraform's Sentinel
+  onboarding kept returning 401 after registering, the portal worked and was
+  imported. `Add-Content` on `lab/terraform.tfvars` without a trailing newline
+  merged two lines. Both in FINDINGS (2026-11-28).
+
 ## v0.2.0 is released (2026-11-28)
 
 Daniel tagged `v0.2.0` on #107's merge commit

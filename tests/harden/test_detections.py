@@ -246,3 +246,30 @@ def test_cli_check_runs_the_samples(tmp_path: Path) -> None:
     result = runner.invoke(app, ["detections", "check", "--dir", str(tmp_path / "d")])
     assert result.exit_code == 1
     assert "should alert" in result.output
+
+
+def test_the_blob_rule_converts_the_string_status_code() -> None:
+    """FINDINGS 2026-11-28: Sentinel refused ``StatusCode between (200 .. 299)``
+    (SEM0208), because StorageBlobLogs.StatusCode is a string. The samples carry it as
+    a string, so the old predicate now fails offline and the fixed one runs."""
+    import yaml
+
+    from fns.harden import kql
+
+    rule = yaml.safe_load(
+        (DETECTIONS / "blob-access-by-workload-or-shared-key.yaml").read_text("utf-8")
+    )
+    samples = yaml.safe_load(
+        (DETECTIONS / "samples" / "blob-access-by-workload-or-shared-key.yaml").read_text("utf-8")
+    )
+    rows = [c["row"] for c in samples["cases"]]
+    assert rows and all(isinstance(r["StatusCode"], str) for r in rows)
+    assert "Unknown" in {r["StatusCode"] for r in rows}
+    assert "| where toint(StatusCode) between (200 .. 299)\n" in rule["query"]
+    old = "StorageBlobLogs | where StatusCode between (200 .. 299) | project StatusCode"
+    with pytest.raises(kql.KqlError, match="invalid data type: string"):
+        kql.run(old, {"StorageBlobLogs": rows})
+    new = "StorageBlobLogs | where toint(StatusCode) between (200 .. 299) | project StatusCode"
+    assert kql.run(new, {"StorageBlobLogs": rows}) == [
+        {"StatusCode": r["StatusCode"]} for r in rows if r["StatusCode"] in ("200", "201")
+    ]

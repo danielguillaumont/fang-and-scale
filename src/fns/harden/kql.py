@@ -21,6 +21,11 @@ modelled:
   ``true``;
 - a column the row doesn't have is an error, not null, so samples must carry
   every column a rule reads;
+- ``between`` on a string is an error, as Sentinel's SEM0208 is ("between():
+  argument #1 - invalid data type: string", FINDINGS 2026-11-28): a string
+  column such as ``StorageBlobLogs.StatusCode`` needs ``toint()`` first;
+- ``toint()`` turns a string of decimal digits (or a number) into an int, and
+  anything else (``"Unknown"``, ``"1.5"``, empty) into null;
 - ``summarize`` with no ``by`` returns one row even on empty input, with
   ``count``/``sum`` 0 and ``make_set``/``make_list`` empty, as Kusto documents.
 """
@@ -207,6 +212,25 @@ def _not(a: Any) -> bool | None:
     return None if a is None else not a
 
 
+_INT_TEXT: Final = re.compile(r"[+-]?\d+")
+_INT32: Final = (-(2**31), 2**31 - 1)
+
+
+def _toint(v: Any) -> int | None:
+    """Kusto ``toint``: null when the value is not an integer that fits 32 bits."""
+    if isinstance(v, bool):
+        out: int | None = int(v)
+    elif isinstance(v, int):
+        out = v
+    elif isinstance(v, float):
+        out = int(v) if v == v and abs(v) != float("inf") else None
+    elif isinstance(v, str) and _INT_TEXT.fullmatch(v.strip()):
+        out = int(v.strip())
+    else:
+        out = None
+    return out if out is not None and _INT32[0] <= out <= _INT32[1] else None
+
+
 def _array_length(v: Any) -> int | None:
     return len(v) if isinstance(v, list) else None
 
@@ -228,6 +252,7 @@ def _strcat_array(arr: Any, delim: Any) -> str:
 
 _FUNCTIONS: Final[dict[str, Callable[..., Any]]] = {
     "tostring": tostring,
+    "toint": _toint,
     "todynamic": _todynamic,
     "parse_json": _todynamic,
     "tolower": lambda v: tostring(v).lower(),
@@ -370,7 +395,11 @@ class _Parser:
             self.expect("op", ")")
 
             def between(r: Row, e: dict[str, Any]) -> bool | None:
-                return _and(_cmp(">=", left(r, e), lo(r, e)), _cmp("<=", left(r, e), hi(r, e)))
+                value = left(r, e)
+                if isinstance(value, str):
+                    # Sentinel refuses the rule (SEM0208), not just the row.
+                    raise KqlError("between(): argument #1 - invalid data type: string")
+                return _and(_cmp(">=", value, lo(r, e)), _cmp("<=", value, hi(r, e)))
 
             return between
         return left

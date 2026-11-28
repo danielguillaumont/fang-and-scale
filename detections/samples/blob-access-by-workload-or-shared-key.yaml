@@ -1,7 +1,10 @@
 # Sample rows for detections/blob-access-by-workload-or-shared-key.yaml, checked by `fns detections check` and
 # tests/harden/test_detections.py through fns.harden.kql (a model of KQL, not Kusto).
 # Placeholder IDs only. Shapes follow the rows seen in the 2026-11-27 log path check
-# (docs/FINDINGS.md) and Microsoft's documented table columns.
+# (docs/FINDINGS.md) and Microsoft's documented table columns. StatusCode is a string
+# in StorageBlobLogs ("might be set to Unknown" when a request is interrupted):
+# https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/storagebloblogs
+# (read 2026-11-28; FINDINGS 2026-11-28, SEM0208).
 params:
   monitored_identities: '["00000000-0000-4000-8000-000000000301", "00000000-0000-4000-8000-000000000302"]'
 cases:
@@ -10,7 +13,7 @@ cases:
   row:
     TimeGenerated: '2026-11-27T05:41:07Z'
     OperationName: GetBlob
-    StatusCode: 200
+    StatusCode: '200'
     RequesterObjectId: 00000000-0000-4000-8000-000000000301
     AuthenticationType: OAuth
     _ResourceId: /subscriptions/00000000-0000-4000-8000-000000000010/resourcegroups/rg-fns-lab/providers/microsoft.storage/storageaccounts/stpayrollsample
@@ -20,7 +23,7 @@ cases:
   row:
     TimeGenerated: '2026-11-27T05:41:07Z'
     OperationName: PutBlob
-    StatusCode: 201
+    StatusCode: '201'
     RequesterObjectId: ''
     AuthenticationType: AccountKey
     _ResourceId: /subscriptions/00000000-0000-4000-8000-000000000010/resourcegroups/rg-fns-lab/providers/microsoft.storage/storageaccounts/stpayrollsample
@@ -30,7 +33,7 @@ cases:
   row:
     TimeGenerated: '2026-11-27T05:41:07Z'
     OperationName: GetBlob
-    StatusCode: 403
+    StatusCode: '403'
     RequesterObjectId: 00000000-0000-4000-8000-000000000301
     AuthenticationType: OAuth
     _ResourceId: /subscriptions/00000000-0000-4000-8000-000000000010/resourcegroups/rg-fns-lab/providers/microsoft.storage/storageaccounts/stpayrollsample
@@ -40,7 +43,7 @@ cases:
   row:
     TimeGenerated: '2026-11-27T05:41:07Z'
     OperationName: GetBlob
-    StatusCode: 200
+    StatusCode: '200'
     RequesterObjectId: 00000000-0000-4000-8000-000000000305
     AuthenticationType: OAuth
     _ResourceId: /subscriptions/00000000-0000-4000-8000-000000000010/resourcegroups/rg-fns-lab/providers/microsoft.storage/storageaccounts/stpayrollsample
@@ -50,8 +53,18 @@ cases:
   row:
     TimeGenerated: '2026-11-27T05:41:07Z'
     OperationName: ListBlobs
-    StatusCode: 200
+    StatusCode: '200'
     RequesterObjectId: 00000000-0000-4000-8000-000000000301
     AuthenticationType: OAuth
     _ResourceId: /subscriptions/00000000-0000-4000-8000-000000000010/resourcegroups/rg-fns-lab/providers/microsoft.storage/storageaccounts/stpayrollsample
     CorrelationId: 00000000-0000-4000-8000-000000000915
+- name: an interrupted request (StatusCode Unknown)
+  alert: false
+  row:
+    TimeGenerated: '2026-11-27T05:41:07Z'
+    OperationName: GetBlob
+    StatusCode: Unknown
+    RequesterObjectId: 00000000-0000-4000-8000-000000000301
+    AuthenticationType: OAuth
+    _ResourceId: /subscriptions/00000000-0000-4000-8000-000000000010/resourcegroups/rg-fns-lab/providers/microsoft.storage/storageaccounts/stpayrollsample
+    CorrelationId: 00000000-0000-4000-8000-000000000916

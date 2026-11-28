@@ -80,6 +80,46 @@ def test_between_and_numbers() -> None:
         _run('T | where C > "1" | project C', {"C": 2})
 
 
+def test_between_on_a_string_is_refused_as_sentinel_does() -> None:
+    """FINDINGS 2026-11-28: Sentinel rejected ``StatusCode between (200 .. 299)`` with
+    SEM0208, because StorageBlobLogs.StatusCode is a string. A sample with a string
+    StatusCode must fail offline the same way, on every row, matching or not."""
+    sem0208 = r"between\(\): argument #1 - invalid data type: string"
+    for value in ("200", "403", "Unknown", ""):
+        with pytest.raises(kql.KqlError, match=sem0208):
+            _run("T | where C between (200 .. 299) | project C", {"C": value})
+    # Null is not a string: it compares as null, and where drops the row.
+    assert _run("T | where C between (200 .. 299) | project C", {"C": None}) == []
+
+
+def test_toint_makes_a_string_status_code_comparable() -> None:
+    rows = ({"C": "200"}, {"C": "299"}, {"C": "403"}, {"C": "Unknown"}, {"C": ""}, {"C": " 201 "})
+    q = "T | where toint(C) between (200 .. 299) | project C"
+    assert _run(q, *rows) == [{"C": "200"}, {"C": "299"}, {"C": " 201 "}]
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("200", 200),
+        ("-7", -7),
+        ("+3", 3),
+        ("1.5", None),
+        ("Unknown", None),
+        ("", None),
+        (None, None),
+        (200, 200),
+        (2.9, 2),
+        (True, 1),
+        ("2147483648", None),
+        (float("nan"), None),
+        ([1], None),
+    ],
+)
+def test_toint(value: Any, expected: int | None) -> None:
+    assert kql._toint(value) == expected
+
+
 def test_comparing_a_string_with_a_number_is_an_error() -> None:
     # ResultType is a string in AADServicePrincipalSignInLogs; a sample must say so.
     with pytest.raises(kql.KqlError, match="cannot compare"):
