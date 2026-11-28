@@ -1,6 +1,6 @@
 [project]
 name = "fang-and-scale"
-version = "0.1.0"
+version = "0.2.0"
 description = "Unit tests for breach blast radius in Microsoft Entra and Azure."
 readme = "README.md"
 requires-python = ">=3.12,<3.13"

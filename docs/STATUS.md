@@ -9,8 +9,8 @@ mocked transports only; one PR per item with the four required checks green.
 | # | Item | State | PR |
 | --- | --- | --- | --- |
 | 1 | DECISIONS: the 8 pending-review rows approved; CA deferred (design only); replay journal left as is | done | #105 |
-| 2 | Lab scope lists the three new optional reads; M4 preflight, runbook and tests; LV mapping in the backlog | done (fixture only) | this PR |
-| 3 | Prepare v0.2.0 (CHANGELOG, version, `poe release-check`); tag commands and the pin follow-up here | next | |
+| 2 | Lab scope lists the three new optional reads; M4 preflight, runbook and tests; LV mapping in the backlog | done (fixture only) | #106 |
+| 3 | Prepare v0.2.0 (CHANGELOG, version, `poe release-check`); tag commands and the pin follow-up here | done (not tagged) | #107 |
 
 **Item 1.** Every 2026-11-28 "Pending review" row reads "Approved 2026-11-28";
 four decision rows follow them. `docs/proposals/conditional-access.md` is
@@ -28,7 +28,65 @@ empty answers for the new reads: 16 more calls and every verdict unchanged.
 The redaction scan now covers `key`, `customKeyIdentifier` and `hint`. One
 DECISIONS row, pending review. Not validated live.
 
-**To resume (`continue`):** take the first row that is not done.
+**Item 3.** Version `0.2.0` in `pyproject.toml` and `uv.lock`; `CHANGELOG.md`
+folds "Unreleased" (#87 to #107) into `## [0.2.0] - 2026-11-28` with a "Not in
+0.2.0" list (nothing new has run live; M4 not run; CA deferred), and a new empty
+"Unreleased". `uv run poe release-check` prints `release check: ok`, and
+`scripts/release_check.py v0.2.0` (the release workflow's tag check) passes.
+`docs/QUICKSTART.md` installs `@v0.2.0` (a test requires the package version, as
+for v0.1.0), so tag soon after the merge. The README's download and install
+lines stay at v0.1.0 until v0.2.0 is published (follow-up below). The sample
+report's footer says `fns 0.2.0`. **Nothing is tagged.**
+
+#### Needs Daniel (v0.2.0)
+
+**1. Tag v0.2.0 on #107's merge commit** (PowerShell, repository root). The
+release workflow runs on the pushed tag and creates a **draft** release:
+
+```powershell
+git switch main
+git pull --ff-only
+$sha = git log -1 --format=%H --grep "^Merge pull request #107 " main
+git log -1 --format="%h %s" $sha               # Merge pull request #107 from danielguillaumont/release/prepare-v0.2.0
+git show "${sha}:pyproject.toml" | Select-String '^version'   # version = "0.2.0"
+uv run python scripts/release_check.py v0.2.0  # release check: ok (the workflow's own check)
+git tag -a v0.2.0 $sha -m "Fang & Scale v0.2.0"
+git push origin v0.2.0
+```
+
+If `$sha` is empty or the subject differs, stop: nothing is tagged yet. Then,
+as for v0.1.0: wait for the `release` workflow, review the draft (wheel, sdist,
+`sbom.cdx.json`, `SHA256SUMS`, attestations), and publish it.
+
+**2. After you tag: the pin follow-up PR** (one PR, `docs:`; say `continue`
+and it is the next item). It needs the commit the tag points to, not the tag
+object:
+
+1. `git fetch --tags`, then `git rev-parse "v0.2.0^{commit}"`: a 40-hex SHA,
+   equal to `$sha` above.
+2. `docs/examples/blast-radius.yml`: `RELEASE_COMMIT_SHA` becomes that SHA and
+   the comment `# vX.Y.Z (first release after v0.1.0)` becomes `# v0.2.0`; the
+   header's "use the first release tag after it" says v0.2.0.
+3. `docs/ACTION.md`: both `@RELEASE_COMMIT_SHA # vX.Y.Z` lines get the SHA and
+   `# v0.2.0`; the status line ("newer than v0.1.0") and the Pinning paragraph
+   name v0.2.0 and its SHA, which has every input and output (v0.1.0 stays
+   listed as the one without `fixture` and `contain-json`).
+4. `tests/test_action.py` (`test_the_example_is_the_self_test_with_a_pinned_ref_and_the_comment_on`):
+   pin the literal SHA (CI checkouts have no tags, so no `git rev-parse` in the
+   test) and assert that every `uses:` of this action in the example and in
+   ACTION.md is a 40-hex SHA with a `# v0.2.0` comment.
+5. Once the release is **published** (not before: `gh release download` of a
+   draft works only for you): the README's install section and status line move
+   to v0.2.0 (`fns-0.2.0`, `fang_and_scale-0.2.0-py3-none-any.whl`, "v0.2.0
+   released"), with `tests/test_readme_front.py` following; if it is still a
+   draft, this step waits for a later PR.
+6. `CHANGELOG.md` "Unreleased" gets the entry (its PR number must be above
+   107, which `tests/test_release.py` checks); STATUS gets "v0.2.0 is released";
+   a DECISIONS row. Then LV-15 can run (`docs/runbooks/live-validation-backlog.md`).
+
+**To resume (`continue`):** every row above is done. Next: Daniel tags v0.2.0
+(Needs Daniel 1), then the pin follow-up (Needs Daniel 2); or the M4 live
+sessions (`docs/runbooks/m4-preflight.md`, then `m4-live-run.md` session A).
 
 ## Summary: coverage build session (2026-11-28) — done
 
@@ -157,18 +215,19 @@ pending-review rows dated 2026-11-28 in DECISIONS first.
 
 #### Needs Daniel (coverage build)
 
-- Review the 8 DECISIONS rows marked **Pending review** dated 2026-11-28.
-- Conditional access: pick option A, B or C in
-  `docs/proposals/conditional-access.md` (B needs `Policy.Read.All`).
+- ~~Review the 8 DECISIONS rows marked **Pending review** dated 2026-11-28.~~
+  Approved 2026-11-28 (#105).
+- ~~Conditional access: pick option A, B or C~~: deferred, design only (#105).
 - ~~The new optional reads are in no committed scope~~: the lab scope lists
   them since item 2 of the follow-up above (decided 2026-11-28).
 - Run the checks in `docs/runbooks/live-validation-backlog.md` during or after
   the M4 sessions; until then the new collectors are fixture-only.
-- Scout replay at scale is journal-bound (`docs/PERFORMANCE.md`): decide
-  whether replay-only journal durability is worth changing (it is not changed).
-- Tag the next release when ready, then put its commit SHA in place of
-  `RELEASE_COMMIT_SHA` in `docs/examples/blast-radius.yml` and `docs/ACTION.md`
-  (and the test that pins it), and run LV-15.
+- ~~Scout replay at scale is journal-bound: decide whether replay-only journal
+  durability is worth changing~~: left as is (#105).
+- Tag the next release when ready (v0.2.0 is prepared, #107: see "Needs Daniel
+  (v0.2.0)" above), then put its commit SHA in place of `RELEASE_COMMIT_SHA` in
+  `docs/examples/blast-radius.yml` and `docs/ACTION.md` (and the test that pins
+  it), and run LV-15.
 
 ## v0.1.0 is released (2026-11-27)
 

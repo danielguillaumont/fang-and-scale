@@ -7,8 +7,30 @@ version may change file formats; each change is listed here.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-28
+
+Coverage: three optional read-only collectors (credential metadata, federated
+identity credentials, transitive group memberships) with two new reach rules
+and "Front doors", a scenario gallery, the GitHub Action for other
+repositories, a scale test, and a fix for malformed Graph objects. No new Graph
+or ARM permission. Verdict semantics, the evidence ladder, coverage states and
+exit codes are unchanged. Everything new is FIXTURE or modeled: none of it has
+run live yet (see "Not in 0.2.0").
+
 ### Changed
 
+- The lab scope (`lab/scope.tf`) lists the three optional reads, with the
+  scout's existing permissions (#106). The M4 runbook's counts and **Expect**
+  lines, its preflight and the live-validation backlog follow: M4 session A is
+  their first live run. A test replays lab-run-3 with them and every verdict
+  is unchanged.
+- `fns scope check` prints the operation counts per verb, the `strike:` block
+  (expiry, time left or `expired`, the targets) and the `escalation` line
+  (#93). Display only.
+- The M4 live runbook is per-session copy-paste blocks with **Expect** lines,
+  checked against the code by tests, with a preflight checklist (#92, #93, #94).
+- `docs/DECISIONS.md`: the 2026-11-28 coverage session's choices are approved
+  (#105). Docs only.
 - `fns contain` is faster on large snapshots (#102): the closure indexes its
   facts and front doors group `instanceOf` edges once (wide agent at 10,000
   SPs: 8.8 s to 3.3 s). Every report is byte-identical.
@@ -61,6 +83,19 @@ version may change file formats; each change is listed here.
   and a screenshot of it, and `docs/social-preview.png` (1280x640) (#90).
   `scripts/render_images.py` regenerates them and the README's demo block; a
   test fails if the report or the demo block drifts.
+
+### Not in 0.2.0
+
+- The new collectors, both new rules, front doors, the scenario gallery and the
+  Action from another repository have not run live: they are FIXTURE or modeled
+  only. Each live check is a row in `docs/runbooks/live-validation-backlog.md`
+  (LV-1 to LV-15).
+- M4 (sessions A to D: strikes S1 to S4, detections, harden and the fix proved
+  live) has not run live yet; S4 is still tested against a fake tenant only.
+- Conditional access is not collected: design only, deferred
+  (`docs/proposals/conditional-access.md`).
+- `harden --apply` is not built: you apply the diff yourself.
+- Not published to PyPI. Install from a Git tag (`docs/QUICKSTART.md`).
 
 ## [0.1.0] - 2026-11-27
 
@@ -256,5 +291,6 @@ built and tested offline only (see "Not in 0.1.0").
 - `harden --apply` is not built: you apply the diff yourself.
 - Not published to PyPI. Install from a Git tag (`docs/QUICKSTART.md`).
 
-[Unreleased]: https://github.com/danielguillaumont/fang-and-scale/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/danielguillaumont/fang-and-scale/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/danielguillaumont/fang-and-scale/releases/tag/v0.2.0
 [0.1.0]: https://github.com/danielguillaumont/fang-and-scale/releases/tag/v0.1.0
