@@ -355,21 +355,31 @@ run `uv run fns scope check scope.lab.yaml` again: 7 days left.
 
 ### B1. Turn monitoring on (workspace, diagnostic settings, rules)
 
-**By hand:** add this line to `lab/terraform.tfvars`:
-
-```
-enable_monitoring = true
-```
+B1a sets `enable_monitoring = true` in `lab/terraform.tfvars`. It rewrites the
+file with `WriteAllLines`, which ends every line, so the new line can't join the
+last one (`Add-Content` did that in session B: FINDINGS 2026-11-28). Then it
+registers the two resource providers Sentinel needs. They were `NotRegistered`
+on the Azure for Students subscription (same FINDINGS row).
 
 #### B1a
 
 ```powershell
+$tf = (Resolve-Path lab\terraform.tfvars).Path
+$lines = @(Get-Content $tf | Where-Object { $_ -notmatch '^\s*enable_monitoring\s*=' }) + 'enable_monitoring = true'
+[System.IO.File]::WriteAllLines($tf, [string[]]$lines)
+Get-Content $tf                                  # one name = value per line
+foreach ($ns in "Microsoft.SecurityInsights", "Microsoft.OperationsManagement") {
+    if ((az provider show -n $ns --query registrationState -o tsv) -ne "Registered") { az provider register -n $ns --wait }
+    "{0}: {1}" -f $ns, (az provider show -n $ns --query registrationState -o tsv)
+}
 uv run fns detections check                      # every rule against its sample rows
 uv run fns detections export --terraform lab/detections.json --check   # up to date
 ```
 
-**Expect:** `11 rule(s), 0 problem(s)`, then `ok lab/detections.json matches 11
-rule(s)`.
+**Expect:** the tfvars lines, one `name = value` on each, the last one
+`enable_monitoring = true`; then `Microsoft.SecurityInsights: Registered` and
+`Microsoft.OperationsManagement: Registered`; then `11 rule(s), 0 problem(s)`,
+then `ok lab/detections.json matches 11 rule(s)`.
 
 #### B1b · alone
 
@@ -384,7 +394,28 @@ workspace, the Sentinel onboarding, five diagnostic settings (Activity Log, Key
 Vault, two blob services, Entra) and 11 scheduled rules. Anything else is a
 stop. This apply starts the 31-day Sentinel trial.
 
+**Only if B1b failed** on `azurerm_sentinel_log_analytics_workspace_onboarding`
+with 401 "Unauthorized access while trying to fetch workspace details"
+(FINDINGS 2026-11-28: it kept failing after the providers were registered).
+**By hand:** in the Azure portal, open **Microsoft Sentinel**, **Create**, pick
+the lab workspace (`law-<prefix>-<suffix>` in `rg-fns-lab`) and **Add**. Then
+run B1c, which imports that onboarding into the Terraform state, and run B1b
+again. Skip B1c when B1b worked.
+
 #### B1c
+
+```powershell
+$wsId = az monitor log-analytics workspace list -g rg-fns-lab --query "[?starts_with(name, 'law-')].id | [0]" -o tsv
+terraform -chdir=lab import 'azurerm_sentinel_log_analytics_workspace_onboarding.lab[0]' "$wsId/providers/Microsoft.SecurityInsights/onboardingStates/default"
+terraform -chdir=lab state list | Select-String onboarding
+```
+
+**Expect:** `Import successful!`, then
+`azurerm_sentinel_log_analytics_workspace_onboarding.lab[0]`. Then B1b again:
+its plan adds only what the failed apply did not create (18 less the ones
+already there, the onboarding included), 0 to change, 0 to destroy.
+
+#### B1d
 
 ```powershell
 $mon = terraform -chdir=lab output -json monitoring | ConvertFrom-Json
@@ -509,7 +540,7 @@ Send the output (it names operations and the account, not IDs).
 
 ### B5. Paste back (session B)
 
-The B1b plan summary line; the B1c `$mon.rules.Count` and the Entra setting's
+The B1b plan summary line (both of them, if B1c ran); the B1d `$mon.rules.Count` and the Entra setting's
 name and categories; the trial's end date; the B3a count; the B4a output.
 
 ---
@@ -560,13 +591,21 @@ run `uv run fns scope check scope.lab.yaml` again: 7 days left.
 
 ### C1. Turn strikes on
 
-**By hand:** add this line to `lab/terraform.tfvars`:
+#### C1a
 
-```
-enable_strikes = true
+The same rewrite as B1a, for `enable_strikes`:
+
+```powershell
+$tf = (Resolve-Path lab\terraform.tfvars).Path
+$lines = @(Get-Content $tf | Where-Object { $_ -notmatch '^\s*enable_strikes\s*=' }) + 'enable_strikes = true'
+[System.IO.File]::WriteAllLines($tf, [string[]]$lines)
+Get-Content $tf                                  # one name = value per line
 ```
 
-#### C1a · alone
+**Expect:** the tfvars lines, one `name = value` on each, with
+`enable_monitoring = true` and, last, `enable_strikes = true`.
+
+#### C1b · alone
 
 Paste this line **on its own**:
 
@@ -583,7 +622,7 @@ to change, 1 to destroy**.
 Anything else is a stop. This apply starts the 4-hour strike window: C3 and C4
 must run inside it.
 
-#### C1b
+#### C1c
 
 ```powershell
 uv run fns scope check scope.lab.yaml
@@ -694,10 +733,10 @@ strike run <run id> (plan sha256:<hash>)
 | S4/token        | allowed | succeeded | 200    | -        |
 | S4/assign       | allowed | succeeded | 201    | 204      |
 +-----------------------------------------------------------+
-verify ok   credentials <app>: as before
+verify ok   credentials <app>: as before; the strike's password was seen, and is gone
 verify ok   tags <vault>: as before
 verify ok   keys <payroll account>: both regenerated
-verify ok   app role assignments <app-escalation-target SP>: as before
+verify ok   app role assignments <app-escalation-target SP>: as before; the strike's assignment was seen, and is gone
 exit 0: clean: every write undone and verified
 written .fns/strike/<run id>/strike-run.json
 0
@@ -711,6 +750,17 @@ The keys from `listKeys`, the password from `addPassword` and S4's token are
 never printed, journaled or written to disk: the transport strips them first.
 For the token, the journal holds only its `oid` and `roles` claims.
 
+**Replication lag** (FINDINGS 2026-11-28, session C): Entra may refuse a password
+it has just created. The run then waits and tries again, every 10 seconds for
+up to 2 minutes, in three places: S4's token request (only on `AADSTS7000215`,
+and never past the plan's expiry), S3's `removePassword` (on 400 or 404), and
+the read-back of the strike's own password and assignment. A slow C4a (up to
+about 8 more minutes) is that, not a hang. `strike-run.json` lists each refused
+call under `errors`: its status, error code and AADSTS number, never a secret.
+
+- **`S4/token` `denied` with status 401:** Entra still refused S3's password
+  after 2 minutes. `S4/assign` is `not-run`. A FINDINGS entry (with the AADSTS
+  number from `strike-run.json`), not a stop, as long as the exit is 0.
 - **`S4/token` `failed`:** the token's claims did not prove the capability
   (`oid` not `app-escalation-target`'s service principal, or `roles` without
   `AppRoleAssignment.ReadWrite.All`). Nothing was assigned and S3's password is
@@ -723,10 +773,33 @@ For the token, the journal holds only its `oid` and `roles` claims.
   sent. Send the message.
 - **Exit 4:** the scope gate or the plan check refused. Everything before it was
   undone. Send the message.
-- **Exit 5, or any `verify FAIL`:** go to [Emergency cleanup](#emergency-cleanup)
-  now.
+- **Exit 5 (`needs-emergency-cleanup`), any `verify FAIL` or `verify
+  UNCONFIRMED`:** an undo did not get a 2xx, or the read-back could not prove an
+  object is back as before. The run prints one line per object to fix by hand
+  (for a password: `az ad app credential delete --id <app> --key-id <keyId>`).
+  Do those, as yourself, then go to [Emergency cleanup](#emergency-cleanup).
 - A `403` where `allowed` was expected is a FINDINGS entry (the permission the
   strike plan assumed is not the one Azure checks).
+
+Whatever the exit code, run C4b. In session C the run reported exit 0 while
+S3's password was still on `app-escalation-target` (FINDINGS 2026-11-28). C4b
+is your own check, as yourself, and it deletes any strike password it finds.
+
+#### C4b
+
+```powershell
+Remove-Item Env:AZURE_CONFIG_DIR -ErrorAction SilentlyContinue
+$escAppId = az ad app list --display-name app-escalation-target --query "[0].appId" -o tsv
+az ad app credential list --id $escAppId --query "[].{name:displayName, keyId:keyId}" -o table
+foreach ($k in @(az ad app credential list --id $escAppId --query "[?starts_with(displayName, 'fns-strike-')].keyId" -o tsv)) {
+    az ad app credential delete --id $escAppId --key-id $k
+}
+@(az ad app credential list --id $escAppId --query "[?starts_with(displayName, 'fns-strike-')]" -o tsv).Count   # must be 0
+```
+
+**Expect:** the table lists Terraform's credentials only, then `0`. A row
+named `fns-strike-<run id>` in the table is a strike leftover: the loop deleted
+it. Report it with the C4a output, even when C4a printed exit 0.
 
 ### C5. Sign both identities out and delete their certificates (immediately)
 
@@ -769,6 +842,12 @@ Test-Path $agentCred.fileWithCertAndPrivateKey
 
 **Expect:** `False` three times, and nothing else. Anything else: [Emergency
 cleanup](#emergency-cleanup), step 3.
+
+If only `Test-Path $agentDir` prints `True`: in session C the agent's profile
+folder took more than one try to delete (a CLI process still held a file in it).
+Wait 30 seconds, run
+`Remove-Item -Recurse -Force $agentDir -ErrorAction SilentlyContinue` again, then
+the C5b checks again. That is not a stop.
 
 ### C6. Detection results: one query per strike (D5)
 
@@ -843,7 +922,7 @@ a `detection-gap` (PLAN §4). That is a result, not a stop.
 
 ### C7. Paste back (session C)
 
-The C1a plan summary line; the C1b `operations`, `strike` and `escalation` lines
+The C1b plan summary line; the C1c `operations`, `strike` and `escalation` lines
 (IDs replaced); the C3a review lines **with the IDs replaced by the lab names**;
 the full C4a output, its IDs replaced the same way, and `$LASTEXITCODE`; the C5b
 checks; the five C6c outputs and the start time.

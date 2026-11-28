@@ -110,6 +110,7 @@ def make(scenario: str) -> tuple[str, StrikeRecording]:
         journal=MemoryStrikeJournal(),
         mode="FIXTURE",
         clock=lab.clock,
+        sleep=lab.sleep,
     )
     assert run.verified and int(run.exit_code) == 0, run.to_dict()
     return scope, rec.recording(

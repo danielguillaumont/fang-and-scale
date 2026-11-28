@@ -99,6 +99,8 @@ def test_cleanup_as_another_identity_is_refused_before_anything_is_sent(jpath: P
                 transport=FakeWrites(lab.tenant),
                 reader=lab.reader(),
                 journal=j,
+                clock=lab.clock,
+                sleep=lab.sleep,
             )
     assert len(lab.tenant.sent) == sent
 

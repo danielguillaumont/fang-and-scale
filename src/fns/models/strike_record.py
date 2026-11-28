@@ -19,6 +19,18 @@ StrikeOutcome = Literal[
 ]
 
 
+class StrikeCallErrorRecord(FnsModel):
+    """One non-2xx (or unanswered) call: its status and error codes, never a body."""
+
+    call: Literal["write", "token", "undo", "read"]
+    attempt: int = Field(ge=1)
+    status: int | None = None
+    error_code: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_.-]{1,64}$")
+    """Graph or ARM ``error.code``, or the token endpoint's ``error``."""
+    aadsts: int | None = Field(default=None, ge=0)
+    """The AADSTS number of a token endpoint refusal."""
+
+
 class StrikeWriteRecord(FnsModel):
     key: str = Field(pattern=r"^(S[1-4]|D-[1-9])/[a-z0-9-]+$")
     strike: str = Field(pattern=r"^(S[1-4]|D-[1-9])$")
@@ -26,14 +38,21 @@ class StrikeWriteRecord(FnsModel):
     outcome: StrikeOutcome
     status: int | None = None
     undo: tuple[str, ...] = ()
-    """The status of each undo request sent, in order (empty: nothing to undo)."""
+    """The final status of each undo request sent, after its retries, in order."""
     observes: tuple[str, ...] = ()
+    errors: tuple[StrikeCallErrorRecord, ...] = ()
+    """Every non-2xx call for this write: the write, each token or undo attempt."""
 
 
 class StrikeCheckRecord(FnsModel):
     what: str = Field(min_length=1)
     ok: bool
     detail: str
+    state: Literal["ok", "differs", "unconfirmed"] | None = None
+    """``unconfirmed``: the check could not prove the object is back as before."""
+    errors: tuple[StrikeCallErrorRecord, ...] = ()
+    manual: str | None = None
+    """The manual cleanup step when the check is not ok (no secrets)."""
 
 
 class StrikeRunRecord(FnsModel):
@@ -43,6 +62,8 @@ class StrikeRunRecord(FnsModel):
     aborted: str | None = None
     writes: tuple[StrikeWriteRecord, ...]
     verification: tuple[StrikeCheckRecord, ...] = ()
+    manual_cleanup: tuple[str, ...] = ()
+    """One manual step per object an undo or a check left behind (exit 5)."""
     exit_code: Literal[0, 1, 4, 5]
     journal: str | None = None
     """Where the run's journal was written (a local path; not shown in reports)."""

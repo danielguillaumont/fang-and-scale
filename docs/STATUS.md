@@ -1,5 +1,38 @@
 # Status
 
+## M4 session C: the false "clean" is fixed offline (#111, 2026-11-28)
+
+Session C's strike run printed exit 0 "clean" while S3's password
+(`fns-strike-<run id>`) was still on `app-escalation-target`; the admin deleted
+it by hand. S3's undo had got 400 and S4's token 401, and `strike-run.json` held
+no error codes. Likely cause: Entra replication lag on the new password
+(FINDINGS 2026-11-28, high priority). Fixed offline only: no `az`, no live mode,
+no `fns strike`/`scout`/`prove` run, no Terraform apply.
+
+- **Retries** (`fns.strike.lag`, every 10 s, at most 120 s each): S4's token on
+  `AADSTS7000215` only, never past the plan's expiry; S3's `removePassword` on
+  400 or 404; verification reads of the strike's own `keyId` and assignment `id`.
+- **Verification** needs that object seen (a read listed it, or its undo got a
+  2xx), then absent. Otherwise `unconfirmed`, never ok.
+- **Exit 5 `needs-emergency-cleanup`** for any undo without a 2xx or any check
+  not ok, with the exact manual step printed and in `strike-run.json`.
+- **Error codes:** every refused write, token, undo and verify read records its
+  status, error code and AADSTS number (codes only).
+- **Runbook:** C4b (the admin lists the escalation app's credentials after
+  every C4 and deletes any `fns-strike-*`), C5b's note on the agent profile
+  folder, and the session B fixes: B1a registers the Sentinel providers and
+  writes `lab/terraform.tfvars` with `WriteAllLines` (C1a too), B1c imports a
+  portal onboarding. Blocks renumbered: B1c is now B1d, C1a/C1b are C1b/C1c.
+- Tests: `tests/strike/test_lag.py` (lag that clears, lag that never does). No
+  test sleeps: retries take an injected clock and sleep, `tests/conftest.py`
+  fails any real strike sleep and stops a test past 300 s (30 s for strike
+  tests). A first draft hung the suite (`Retry(0, 0)` looped, and cleanup tests
+  fell back to real sleeps); both are fixed and covered.
+
+**Needs Daniel:** review the two DECISIONS rows (2026-11-28, pending review):
+the retry limits, and the exit-5 rule. Next session C: check that `journal.sqlite`
+shows any retries, and that C4b prints `0`.
+
 ## M4 session B: live findings (2026-11-28, session in progress)
 
 Daniel is running session B. Claude Code makes no Azure, `az`, Terraform apply or
@@ -11,7 +44,7 @@ Daniel is running session B. Claude Code makes no Azure, `az`, Terraform apply o
   it as a string, and the offline evaluator now refuses `between` on a string.
   `lab/detections.json` is regenerated. Next `lab-up` should create the 11th
   rule. One DECISIONS row, pending review.
-- **Recorded, runbook fix later:** `Microsoft.SecurityInsights` and
+- **Recorded, runbook fixed in #111:** `Microsoft.SecurityInsights` and
   `Microsoft.OperationsManagement` were `NotRegistered`; Terraform's Sentinel
   onboarding kept returning 401 after registering, the portal worked and was
   imported. `Add-Content` on `lab/terraform.tfvars` without a trailing newline

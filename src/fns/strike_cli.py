@@ -11,8 +11,9 @@ Two modes, never mixed:
 
 Exit codes: 0 ok; 1 an after-harden attempt succeeded; 2 bad input; 4 refused
 before anything was sent (hash, identity, scope, changed lab) or a gate denial
-during the run; 5 the verification found a difference (see the runbook's
-emergency cleanup).
+during the run; 5 ``needs-emergency-cleanup``: an undo did not get a 2xx, or a
+verification check differs or is unconfirmed (the run prints the manual step for
+each object; then the runbook's emergency cleanup).
 """
 
 from __future__ import annotations
@@ -362,7 +363,7 @@ def run(
                 "journal": journal,
             }
             if cleanup_only:
-                result = cleanup(p, approve, **common)
+                result = cleanup(p, approve, clock=s.clock, **common)
             else:
                 esc = _escalation(s, journal) if "S4" in p.strikes else None
                 result = run_plan(
@@ -412,13 +413,18 @@ def _print_run(o: Out, r: Any, cleanup_only: bool) -> None:
     if r.aborted:
         o.print(f"stopped early: {r.aborted}", style="fns.fail", markup=False)
     for c in r.checks:
-        mark = "ok  " if c.ok else "FAIL"
+        mark = "ok  " if c.ok else ("UNCONFIRMED" if c.status == "unconfirmed" else "FAIL")
         o.print(f"verify {mark} {c.what}: {c.detail}", markup=False)
     code = r.exit_code
+    if r.manual:
+        o.print("needs-emergency-cleanup: do these by hand, as yourself:", style="fns.fail")
+        for step in r.manual:
+            o.print(f"  {step}", markup=False)
     note = {
         0: "clean: every write undone and verified",
         1: "an after-harden attempt succeeded: the contract fails (it was undone)",
         4: "the gate denied a planned write (everything before it was undone)",
-        5: "verification found a difference: follow the emergency cleanup in the runbook",
+        5: "needs-emergency-cleanup: an undo failed, or verification found a difference "
+        "or could not confirm one; do the steps above, then the runbook's emergency cleanup",
     }.get(int(code), "")
     o.print(f"exit {int(code)}: {note}", style="bold", markup=False)

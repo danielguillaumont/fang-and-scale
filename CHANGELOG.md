@@ -7,6 +7,23 @@ version may change file formats; each change is listed here.
 
 ## [Unreleased]
 
+### Changed
+
+- `fns strike run` and `fns strike cleanup` exit 5 (`needs-emergency-cleanup`)
+  when any undo did not get a 2xx or any verification check is not ok, and print
+  the manual step for each object. `strike-run.json` gains `errors` (status,
+  error code, AADSTS number per refused call), each check's `state` (`ok`,
+  `differs`, `unconfirmed`) and `manual_cleanup`; older files still validate
+  (#111).
+
+### Fixed
+
+- A strike run no longer reports "clean" while S3's password is still there
+  (M4 session C). S4's token request is retried on `AADSTS7000215` and S3's
+  `removePassword` on 400 or 404, every 10 s for up to 120 s, and verification
+  must see the strike's own `keyId` (and S4's assignment `id`) before it counts
+  as gone (#111).
+
 ## [0.2.0] - 2026-11-28
 
 Coverage: three optional read-only collectors (credential metadata, federated
