@@ -491,6 +491,15 @@ def prove(
         "unspecified"
     ),
     after_strike: Annotated[Path | None, _AFTER_STRIKE_OPT] = None,
+    scout_config: Annotated[
+        Path | None,
+        typer.Option(
+            help=(
+                "With --live: the read-only scout's Azure CLI config dir. The secrets/get "
+                "probe's metadata pre-flight is then sent as the scout, not the prober."
+            )
+        ),
+    ] = None,
 ) -> None:
     """Freeze assertions, run probes, and verify in a separate process (M3).
 
@@ -516,6 +525,9 @@ def prove(
     if record is not None and not live:
         err.print("--record needs --live", style="fns.fail", markup=False)
         raise typer.Exit(ExitCode.USAGE)
+    if scout_config is not None and not live:
+        err.print("--scout-config needs --live", style="fns.fail", markup=False)
+        raise typer.Exit(ExitCode.USAGE)
     try:
         c = load_contract(contract)
         snap = load_snapshot(snapshot)
@@ -526,7 +538,7 @@ def prove(
     if results is not None:
         probe = MockProbe(results, at=snap.collected_at)
         _run_prove(c, snap, probe, out, sign, identity, after_strike)
-    _run_live_prove(c, snap, scope, out, record, sign, identity, after_strike)
+    _run_live_prove(c, snap, scope, out, record, sign, identity, after_strike, scout_config)
 
 
 def _run_live_prove(
@@ -538,6 +550,7 @@ def _run_live_prove(
     sign: str,
     identity: str,
     after_strike: Path | None = None,
+    scout_config: Path | None = None,
 ) -> None:
     from pydantic import ValidationError
 
@@ -560,6 +573,7 @@ def _run_live_prove(
             signer=sign,  # type: ignore[arg-type]  # checked by the caller
             identity=identity,
             after_strike=after_strike,
+            scout_config=scout_config,
         )
     except AfterStrikeError as exc:
         err.print(
@@ -580,7 +594,8 @@ def _run_live_prove(
         raise typer.Exit(ExitCode.INVALID_INPUT) from exc
     except CredentialError as exc:
         err.print(
-            f"{exc}. Sign in as the test identity first (docs/runbooks/m3-live-run.md)",
+            f"{exc}. Sign in as the test identity (and the scout, for --scout-config) "
+            "first (docs/runbooks/m3-live-run.md)",
             style="fns.fail",
             markup=False,
         )
@@ -594,6 +609,12 @@ def _run_live_prove(
         style="fns.brand",
         markup=False,
     )
+    if done.preflight_by is not None:
+        con.print(
+            f"secrets/get metadata pre-flight as the scout, object {done.preflight_by.object_id}",
+            style="fns.brand",
+            markup=False,
+        )
     for line in done.result.output.splitlines():
         typer.echo(line)
     if done.recorded is not None:

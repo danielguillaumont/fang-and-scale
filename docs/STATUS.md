@@ -1,5 +1,40 @@
 # Status
 
+## M4 session D: D7a's `secrets/get` fixed offline (#116, 2026-11-28)
+
+D7a stopped with exit 3. Nine items passed as expected. `secrets/get` on the
+vault stayed `inconclusive` ("needs an observed denial (rung 3)") on top of the
+three accepted items. Cause: the probe's V6 pre-flight, an ARM read of the
+secret's metadata, runs as the agent, and harden took the agent's Contributor
+away. The pre-flight got 403, so the probe was `not-run` and the `GET` was never
+sent. In M3 the agent still had Contributor, which is how lab-run-3 reached
+observed. The verdict was correct; the design wasn't (FINDINGS 2026-11-28).
+
+- **Fix:** `fns prove --scout-config <dir>` sends that one metadata read as the
+  scout, through its own gate under `scout`. Every probe, and the `GET` itself,
+  stays the agent's. The scout is checked before any call (same tenant, not the
+  prober, not a test identity: exit 4), and the scope must list the read for
+  `scout` (exit 2). Without the option nothing changes. The gate is unchanged.
+- **Lab:** `lab/scope.lab.yaml.tftpl` lists the read for `scout`.
+- **Runbook D7:** D7a checks the scout profile, and D7b and D7c sign it back in.
+  D7d adds the scope line to an older `scope.lab.yaml`. D7e deletes only
+  `fixtures/lab-run-5/probes.json` before a re-run. D7f is the `prove` command
+  with `--scout-config $scoutDir`. The verdict table now gives `secrets/get` its
+  own row.
+- **Tests:**
+  - a hardened fake tenant where the agent's pre-flight gets 403 (D7a as it
+    ran);
+  - the scout's pre-flight followed by the agent's denied `GET`;
+  - the scout's tag, name, 403 and 404 cases;
+  - the gate refusing the scout without the scope line;
+  - a wrong scout refused before any request;
+  - an expired strike window leaving `prove` usable;
+  - the D7d one-liner on an older scope.
+
+**Needs Daniel:** review the DECISIONS row amending V6 (pending review). Then
+D7d to D7f, D8 and D9. The strike window does not need renewing: it gates
+writes only.
+
 ## M4 session C is complete (2026-11-28, recorded in #113)
 
 Three strike runs, on the lab tenant (relative times only; details in FINDINGS

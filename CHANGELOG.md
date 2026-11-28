@@ -7,6 +7,14 @@ version may change file formats; each change is listed here.
 
 ## [Unreleased]
 
+### Added
+
+- `fns prove --scout-config <dir>` (live only): the `secrets/get` probe's
+  metadata pre-flight is sent as the read-only scout, under `scout`, so the
+  probe still runs after harden removes the agent's control-plane read. The
+  `GET` itself stays the agent's. The lab scope lists the read for `scout`
+  (M4 session D, #116).
+
 ### Changed
 
 - `fns strike run` and `fns strike cleanup` exit 5 (`needs-emergency-cleanup`)

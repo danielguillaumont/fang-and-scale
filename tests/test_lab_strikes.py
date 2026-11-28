@@ -12,10 +12,12 @@ from datetime import timedelta
 
 from fns.models.operations import WRITE_FORM_OPERATIONS
 from fns.models.scope import parse_scope
+from fns.probes.data_read import METADATA_READ
+from fns.scope.gate import Allowed, FrozenClock, Gate, InMemoryJournal
 from fns.scope.writes import MARKER_DESCRIPTION, MARKER_NAME_PREFIX, MARKER_VALUE
 from fns.strike.reader import OP_ASSIGNED_TO, OP_SERVICE_PRINCIPALS
 from fns.strike.strikes import USED_FORMS, lab_targets
-from tests.factories import NOW, SP_AGENT
+from tests.factories import NOW, SP_AGENT, TENANT
 from tests.scope.writekit import APP_ESC, APP_SCOUT, APP_VER, MARKER, PAYROLL, SP_ESC, VAULT
 from tests.test_lab import LAB, STRIKE_IF, _render_template, _scope_tf_operations
 
@@ -178,3 +180,14 @@ def test_rendered_with_strikes_is_a_valid_manifest_the_engine_accepts() -> None:
         OP_ASSIGNED_TO,
     ):
         assert op in scout
+
+
+def test_an_expired_strike_window_leaves_prove_and_its_scout_preflight_usable() -> None:
+    """M4 session D: D7a can run after ``strike.expires_at``; only writes stop then."""
+    later = NOW + timedelta(hours=5)  # the strike block ends at NOW + 4 h
+    m = parse_scope(render_with_strikes(), now=later)
+    assert m.strike is not None and m.strike.expires_at < later < m.expires_at
+    gate = Gate(m, signed_in_tenant=TENANT, journal=InMemoryJournal(), clock=FrozenClock(later))
+    secret = f"{VAULT}/secrets/payroll-db-password"
+    url = f"https://management.azure.com{secret}?api-version=2023-07-01"
+    assert isinstance(gate.check("scout", METADATA_READ, secret, TENANT, url=url), Allowed)

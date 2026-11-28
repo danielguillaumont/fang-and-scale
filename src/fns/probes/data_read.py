@@ -4,7 +4,11 @@ What each probe sends (``docs/milestones/M3-live-plan.md``, section 1):
 
 - ``secrets/get``: ``GET https://<vault>.vault.azure.net/secrets/<name>?api-version=7.4``,
   but only after a gated ARM read of the secret's *metadata* (no value) shows it is
-  tagged ``fns-data = synthetic`` and has the one name the scope lists (V6);
+  tagged ``fns-data = synthetic`` and has the one name the scope lists (V6). That
+  pre-flight is sent as the prober, or, given a :class:`Preflight`, as the read-only
+  scout under the verb ``scout``: after M4's harden the agent can no longer read the
+  secret's metadata, so it could never be sent the ``GET`` it must be denied
+  (FINDINGS and DECISIONS 2026-11-28, pending review);
 - ``secrets/list``: ``GET https://<vault>.vault.azure.net/secrets?api-version=7.4``;
 - ``blob/read``: ``HEAD https://<account>.blob.core.windows.net/<container>/<blob>`` (V2).
 
@@ -20,6 +24,7 @@ A response body is never kept (see ``fns.adapters.azure.dataplane``).
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Final, Literal, Protocol
 
@@ -55,6 +60,24 @@ AUTH_DENIALS: Final[dict[str, frozenset[tuple[str | None, str | None]]]] = {
 
 class DataTransport(Protocol):
     def fetch(self, request: DataRequest) -> DataResponse: ...
+
+
+SCOUT_VERB: Final = "scout"
+
+
+@dataclass(frozen=True, slots=True)
+class Preflight:
+    """Who sends the V6 metadata read, when it is not the prober.
+
+    ``gate`` is signed in as ``principal_id`` (the scout's token ``oid``) and checks
+    the read under :data:`SCOUT_VERB`, so the scope must list :data:`METADATA_READ`
+    for ``scout``. Only the metadata read goes this way: the data-plane ``GET`` is
+    always the prober's, through the prober's gate.
+    """
+
+    gate: Gate
+    transport: Transport
+    principal_id: str
 
 
 def classify(api: str, resp: DataResponse) -> tuple[Outcome, str]:
@@ -96,8 +119,10 @@ class DataReadProbe:
         principal_id: str,
         now: Callable[[], datetime],
         mode: Literal["LIVE", "FIXTURE"] = "LIVE",
+        preflight: Preflight | None = None,
     ) -> None:
         self.gate = gate
+        self.preflight = preflight
         self.transport = transport
         self.arm_transport = arm_transport
         self.manifest = manifest
@@ -141,16 +166,26 @@ class DataReadProbe:
             request_id=resp.request_id,
         )
 
-    def _call[T](self, operation: str, target: ArmTarget, url: str, fn: Callable[[], T]) -> T:
+    def _call[T](
+        self,
+        operation: str,
+        target: ArmTarget,
+        url: str,
+        fn: Callable[[], T],
+        *,
+        gate: Gate | None = None,
+        verb: str = "prove",
+        principal_id: str | None = None,
+    ) -> T:
         try:
-            return self.gate.call(
-                "prove",
+            return (gate or self.gate).call(
+                verb,
                 operation,
                 target,
                 self.tenant_id,
                 fn,
                 url=url,
-                principal_id=self.principal_id,
+                principal_id=principal_id or self.principal_id,
             )
         except ScopeDeniedError as exc:
             raise ProbeUnavailableError(f"scope denied: {exc.decision.reason.value}") from None
@@ -158,19 +193,38 @@ class DataReadProbe:
             raise ProbeUnavailableError("transport error") from None
 
     def _check_synthetic(self, vault: str, secret: str) -> None:
-        """V6: the secret's ARM metadata (never its value) must say it is synthetic."""
+        """V6: the secret's ARM metadata (never its value) must say it is synthetic.
+
+        Sent as the prober under ``prove``, or as the scout under ``scout`` when a
+        :class:`Preflight` is set. Any refusal, by the gate or by Azure, means the
+        ``GET`` is not sent.
+        """
         secret_id = f"{vault}/secrets/{secret}"
         url = f"https://management.azure.com{secret_id}?api-version={KV_ARM_API_VERSION}"
         target = ArmTarget.parse(secret_id)
         req = ApiRequest(api="arm", operation=METADATA_READ, target=target, url=url)
+        pre = self.preflight
+        transport = self.arm_transport if pre is None else pre.transport
 
         def fetch_metadata() -> ApiResponse:
-            return self.arm_transport.fetch(req)
+            return transport.fetch(req)
 
-        resp = self._call(METADATA_READ, target, url, fetch_metadata)
+        if pre is None:
+            resp = self._call(METADATA_READ, target, url, fetch_metadata)
+        else:
+            resp = self._call(
+                METADATA_READ,
+                target,
+                url,
+                fetch_metadata,
+                gate=pre.gate,
+                verb=SCOUT_VERB,
+                principal_id=pre.principal_id,
+            )
         if not resp.ok:
+            who = "" if pre is None else " (as the scout)"
             raise ProbeUnavailableError(
-                f"pre-flight HTTP {resp.status}: cannot confirm the secret is synthetic"
+                f"pre-flight HTTP {resp.status}{who}: cannot confirm the secret is synthetic"
             )
         tags = resp.body.get("tags")
         body_name = resp.body.get("name")

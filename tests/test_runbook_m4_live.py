@@ -169,7 +169,12 @@ def test_prove_after_harden_carries_the_strike_evidence() -> None:
     (line,) = [c for c in _fns_lines() if " prove " in c]
     assert "--live" in line and "--after-strike $dRun" in line
     assert "--record fixtures/lab-run-5" in line
+    # amended V6 (2026-11-28): the secrets/get pre-flight as the scout, after harden
+    assert "--scout-config $scoutDir" in line
     d7 = _section("### D7.")
+    assert "| Key Vault `secrets/get` | **`pass`**, `verified` | observed denied: the scout's" in d7
+    assert "Without `--scout-config` it is **`inconclusive`**" in d7
+    assert r"Remove-Item fixtures\lab-run-5\probes.json" in d7  # D7e, before a re-run
     # The lab budget (approved 2026-11-27): exit 0 only with exactly three named items.
     assert "expect **exit 0**, `WITHIN BUDGET`, only if those three are the **only**" in d7
     assert "no surface is open" in d7 and "`max_inconclusive: 3`" in d7
@@ -678,3 +683,40 @@ def test_each_session_ends_with_what_to_paste_back() -> None:
         "#d9-paste-back-session-d",
     ):
         assert anchor in report, anchor
+
+
+def test_d7d_adds_the_scout_preflight_line_once_to_an_old_scope(tmp_path: Path) -> None:
+    """D7d's one-liner, run on a scope rendered before the fix: one line, idempotent."""
+    import subprocess
+    import sys
+
+    from fns.models.scope import parse_scope
+    from fns.probes.data_read import METADATA_READ
+    from tests.factories import NOW
+    from tests.test_lab import STRIKE_IF, _render_template, _scope_tf_operations
+
+    (line,) = [c for c in COMMANDS if c.startswith('uv run python -I -c "import pathlib,re;')]
+    code = line.removeprefix('uv run python -I -c "').removesuffix('"')
+    template = (ROOT / "lab" / "scope.lab.yaml.tftpl").read_text(encoding="utf-8")
+    fixed = f"    - {METADATA_READ}\n"
+    assert template.count(fixed) == 1  # the scout's; prove's comes from its loop
+    old_template = template.replace(fixed, "")
+    old = _render_template(STRIKE_IF.sub("", old_template), _scope_tf_operations())
+    assert METADATA_READ not in parse_scope(old, now=NOW).allowed_operations["scout"]
+    scope = tmp_path / "scope.lab.yaml"
+    scope.write_text(old, encoding="utf-8", newline="\n")
+    outs = []
+    for _ in range(2):
+        r = subprocess.run(  # noqa: S603 - our own interpreter on our own runbook text
+            [sys.executable, "-I", "-c", code], cwd=tmp_path, capture_output=True, text=True
+        )
+        assert r.returncode == 0, r.stderr
+        outs.append(r.stdout.strip())
+    assert outs == ["scout line: added", "scout line: already there"]
+    text = scope.read_text(encoding="utf-8")
+    assert text.count(fixed) == 2 and len(text.splitlines()) == len(old.splitlines()) + 1
+    m = parse_scope(text, now=NOW)
+    assert METADATA_READ in m.allowed_operations["scout"]
+    assert set(m.allowed_operations["prove"]) == set(
+        parse_scope(old, now=NOW).allowed_operations["prove"]
+    )
