@@ -177,8 +177,10 @@ terraform -chdir=lab output -json resources | ConvertFrom-Json   # the new names
 ```
 
 **Expect:** `valid scope.lab.yaml`; the lab tenant, subscription and
-`rg-fns-lab`; `operations    prove 6, scout 17` (no `strike`), no `strike` line,
-and an expiry 7 days out. Then the three new resource IDs, with a new suffix. Wait about 10
+`rg-fns-lab`; `operations    prove 6, scout 21` (no `strike`), no `strike` line,
+and an expiry 7 days out. The 21 include the four optional reads the lab scope
+lists since 2026-11-28 (credential metadata, federated credentials, transitive
+memberships; [backlog](live-validation-backlog.md) LV-1, LV-2, LV-4, LV-9). Then the three new resource IDs, with a new suffix. Wait about 10
 minutes for the Graph grants to show up in tokens.
 
 ### A3. Baseline scout as `sp-fns-scout`, recorded as `lab-run-4`
@@ -221,10 +223,35 @@ $snap = (Get-ChildItem .fns\snapshots\*.LIVE.json | Sort-Object LastWriteTime | 
 ```
 
 **Expect:** `type` `servicePrincipal`; then `LIVE read-only snapshot`, a
-Collectors table of 12 collectors: eleven `complete` and `pim.eligibility`
-`not-applicable`; `edges:` with `memberOf=1` (the lab group `grp-fns-billing`
-(D3) now gives `sp-billing-agent` one `memberOf` entry); `recorded fixture
-fixtures/lab-run-4`; and a `digest sha256:` line.
+Collectors table of 15 collectors: fourteen `complete` and `pim.eligibility`
+`not-applicable`. Three of them are new in this run, all read with
+`Application.Read.All`, which the scout already has:
+
+- `graph.credentials`: at least 1 item, the A3b certificate (`fns-m4-scout`):
+  metadata only (LV-1, LV-2);
+- `graph.federated-credentials`: 0 items, or 1 if `github_repository` is set
+  (the scout's `github-main` credential) (LV-4);
+- `graph.transitive-memberships`: 1 item, `grp-fns-billing` (LV-9).
+
+Any of the three `partial` or `failed` is not a stop: send the table with its
+`errors` column. It means Graph refused or changed a read that Learn documents,
+which goes in FINDINGS.
+
+Then `edges:` with `memberOf=1` (the lab group `grp-fns-billing` (D3) gives
+`sp-billing-agent` one `memberOf` entry; the transitive read finds the same
+group, so it stays 1); the not collected lines, exactly these four:
+
+- `app-credentials: metadata only; <n> service principal(s) of other tenants' applications not read`
+  (`<n>` is the number of Microsoft's and other tenants' service principals in
+  the lab tenant: 42 in lab-run-3);
+- `conditional-access: not collected in M1`;
+- `federated-identity-credentials: user-assigned managed identities' federated credentials (ARM) not collected`;
+- `user-group-memberships: transitive group memberships of in-scope service principals collected; users' and other tenants' service principals' memberships not read (no modeled path starts from them)`;
+
+`gated API calls:` about 50 (lab-run-3 made 34; the new reads add two per
+application and two per tenant-owned service principal, 16 in the lab), far
+below the scope's 500; `recorded fixture fixtures/lab-run-4`; and a `digest
+sha256:` line.
 
 If the login fails with `AADSTS700027`, wait 3 more minutes and repeat only the
 `az login --service-principal` line.
@@ -258,10 +285,15 @@ az account show --query "user.name" -o tsv                       # you again, no
 az ad app credential list --id $scoutId --cert -o tsv            # must print nothing
 uv run pytest tests/fixtures/test_no_real_ids.py -q
 git status --short fixtures/lab-run-4                            # _idmap.json must NOT be listed
+((Get-Content $snap -Raw | ConvertFrom-Json).entities | Where-Object type -eq "group").properties   # LV-9
 ```
 
 **Expect:** `False`; your user name; nothing; the tests pass; `?? fixtures/lab-run-4/`
-(or its files), and no `_idmap.json`.
+(or its files), and no `_idmap.json`. The test also fails if the recording holds
+a credential's `key`, `customKeyIdentifier` or `hint` that is not `REDACTED`
+(LV-1). Last, `isAssignableToRole : False` for `grp-fns-billing` (LV-9: Graph
+returned it as a boolean). Nothing printed there means Graph left it out:
+send that, it is a finding, not a stop.
 
 The `Directory.Read.All` and custom-role tests from the M4 plan ("Session A,
 continued") are not part of this runbook. They change the scout, not the agent,
@@ -270,7 +302,10 @@ and get their own steps when the custom role is built.
 ### A5. Paste back (session A)
 
 The A2b plan summary line; the A2c `scope check` output; the A3c scout summary;
-the A4b results. Replace every GUID first ([Report back](#report-back)).
+the A4b results. Replace every GUID first ([Report back](#report-back)). The
+scout summary is also the first live result for LV-1, LV-2, LV-4 and LV-9
+([backlog](live-validation-backlog.md)): say which of the three new collectors'
+rows, if any, differed from A3c.
 
 ---
 
@@ -555,7 +590,7 @@ uv run fns scope check scope.lab.yaml
 terraform -chdir=lab output -raw scope_expires_at
 ```
 
-**Expect:** `scope check` now prints `operations    prove 6, scout 18, strike 9` (S4 adds
+**Expect:** `scope check` now prints `operations    prove 6, scout 22, strike 9` (S4 adds
 one scout read), a `strike` line with an expiry 4 hours out
 (`strike_valid_hours`) and 7 targets, and an `escalation` line (S4's service
 principal and the marker role). Then the scope's own expiry, unchanged.

@@ -27,6 +27,13 @@ locals {
     "graph:GET /roleManagement/directory/roleAssignments",
     "graph:GET /roleManagement/directory/roleEligibilitySchedules",
     "graph:GET /subscribedSkus",
+    # Optional reads (approved 2026-11-28): credential metadata (never values),
+    # federated identity credentials and transitive group memberships. All four use
+    # Application.Read.All, which the scout already has; no new permission.
+    "graph:GET /applications/{id}",
+    "graph:GET /servicePrincipals/{id}",
+    "graph:GET /applications/{id}/federatedIdentityCredentials",
+    "graph:GET /servicePrincipals/{id}/transitiveMemberOf/microsoft.graph.group",
   ]
 }
 

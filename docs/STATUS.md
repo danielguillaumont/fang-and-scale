@@ -8,14 +8,25 @@ mocked transports only; one PR per item with the four required checks green.
 
 | # | Item | State | PR |
 | --- | --- | --- | --- |
-| 1 | DECISIONS: the 8 pending-review rows approved; CA deferred (design only); replay journal left as is | done | this PR |
-| 2 | Lab scope lists the three new optional reads; M4 preflight, runbook and tests; LV mapping in the backlog | next | |
-| 3 | Prepare v0.2.0 (CHANGELOG, version, `poe release-check`); tag commands and the pin follow-up here | queued | |
+| 1 | DECISIONS: the 8 pending-review rows approved; CA deferred (design only); replay journal left as is | done | #105 |
+| 2 | Lab scope lists the three new optional reads; M4 preflight, runbook and tests; LV mapping in the backlog | done (fixture only) | this PR |
+| 3 | Prepare v0.2.0 (CHANGELOG, version, `poe release-check`); tag commands and the pin follow-up here | next | |
 
 **Item 1.** Every 2026-11-28 "Pending review" row reads "Approved 2026-11-28";
 four decision rows follow them. `docs/proposals/conditional-access.md` is
 "design only, deferred"; LV-11 to LV-13 are deferred with it. The docstrings
 that said "pending review" say "approved".
+
+**Item 2.** `lab/scope.tf` lists the four optional reads (21 scout
+operations, 22 with strikes); no new permission, and a test pins the scout's
+three Graph grants. The M4 runbook's A2c and C1b counts, A3c's **Expect** line
+(15 collectors, the four not-collected lines) and one A4b line (LV-9) are
+updated; the preflight has a section 7; the backlog maps every LV row to a
+session: **A checks LV-1, LV-2 and part of LV-4 and LV-9; B checks none**; the D
+scouts repeat A's. `tests/test_lab_optional_reads.py` replays lab-run-3 with
+empty answers for the new reads: 16 more calls and every verdict unchanged.
+The redaction scan now covers `key`, `customKeyIdentifier` and `hint`. One
+DECISIONS row, pending review. Not validated live.
 
 **To resume (`continue`):** take the first row that is not done.
 
@@ -149,9 +160,8 @@ pending-review rows dated 2026-11-28 in DECISIONS first.
 - Review the 8 DECISIONS rows marked **Pending review** dated 2026-11-28.
 - Conditional access: pick option A, B or C in
   `docs/proposals/conditional-access.md` (B needs `Policy.Read.All`).
-- The new optional reads are in no committed scope: adding them to the lab
-  scope changes the M4 session's scope counts and scout digest, so it waits
-  for you (`tests/test_lab.py` pins that).
+- ~~The new optional reads are in no committed scope~~: the lab scope lists
+  them since item 2 of the follow-up above (decided 2026-11-28).
 - Run the checks in `docs/runbooks/live-validation-backlog.md` during or after
   the M4 sessions; until then the new collectors are fixture-only.
 - Scout replay at scale is journal-bound (`docs/PERFORMANCE.md`): decide

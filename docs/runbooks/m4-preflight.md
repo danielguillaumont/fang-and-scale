@@ -114,3 +114,22 @@ The runbook's "Report back" lists the outputs per session. Before pasting:
 - you are unsure what state the lab is in.
 
 If the trial's day 31 is near and D is not done: Teardown first, rebuild later.
+
+## 7. What session A also checks (since 2026-11-28)
+
+The lab scope lists the three optional reads added in the coverage build
+session, so session A's scout (A3c) is their first live run. They need no new
+permission (`Application.Read.All`, already granted) and add about 16 calls, far
+inside the scope's 500. Nothing extra to do or approve: A3c's **Expect** line
+says what each prints. A3c's summary and A4b answer these rows of
+[`live-validation-backlog.md`](live-validation-backlog.md):
+
+| Row | What session A shows |
+| --- | --- |
+| LV-1 | `graph.credentials` reads the scout's own A3b certificate as metadata; A4b's test fails on an unredacted `key`, `customKeyIdentifier` or `hint` |
+| LV-2 | both credential reads succeed with the scout's current permissions |
+| LV-4 | the federated credential list succeeds for every lab application (the row shape only if `github_repository` is set) |
+| LV-9 | the transitive membership list, its cast and `$select` are accepted; A4b's last line shows `isAssignableToRole` for `grp-fns-billing` |
+
+The scout's own certificate metadata (its `keyId`, a GUID) is in the snapshot,
+not in the summary: section 5 still applies to anything you paste.
