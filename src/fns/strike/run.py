@@ -22,8 +22,9 @@ Order for ``fns strike run`` (M4 strike plan, "Plan, approval, journal and clean
    created object never confirmed is ``unconfirmed``, never ``ok``.
 
 Replication lag (FINDINGS 2026-11-28): S4's token request is retried on
-AADSTS7000215, and S3's ``removePassword`` on 400 or 404, each within the limits
-in :mod:`fns.strike.lag`. Every non-2xx call's status, error code and AADSTS
+AADSTS7000215, S3's ``removePassword`` on 400 or 404, and S4's escalated
+``DELETE`` of its assignment on 403 or 404 (with the token held in memory), each
+within the limits in :mod:`fns.strike.lag`. Every non-2xx call's status, error code and AADSTS
 number goes to ``strike-run.json`` (``errors``); never a body or a secret.
 
 S4 (approved 2026-11-27) runs only right after S3's password went through. Its
@@ -66,6 +67,7 @@ from fns.scope.gate import Clock, Gate, ScopeDeniedError, SystemClock, WriteRequ
 from fns.scope.writes import CAPABILITY_ROLE, CREDENTIAL_PREFIX, TOKEN_OPERATION
 from fns.strike import lag
 from fns.strike.lag import (
+    ASSIGN_UNDO_RETRY_STATUSES,
     TOKEN_RETRY,
     TOKEN_RETRY_AADSTS,
     UNDO_RETRY,
@@ -276,6 +278,15 @@ def _short(text: str) -> str:
 
 def _is_2xx(value: object) -> bool:
     return isinstance(value, int) and 200 <= value < 300
+
+
+def _undo_retry_statuses(w: PlannedWrite, u: PlannedRequest) -> frozenset[int]:
+    """The statuses an undo request is retried on (lag); empty: never retried."""
+    if u.operation.endswith("/removePassword"):
+        return UNDO_RETRY_STATUSES
+    if w.key == ASSIGN_KEY and u.method == "DELETE" and u.acts_as == "escalated":
+        return ASSIGN_UNDO_RETRY_STATUSES
+    return frozenset()
 
 
 def _creates(w: PlannedWrite) -> str | None:
@@ -615,11 +626,13 @@ class _Engine:
     def _undo_one(
         self, w: PlannedWrite, u: PlannedRequest, values: dict[str, str], out: WriteOutcome
     ) -> None:
-        """One undo request. ``removePassword`` is retried on 400 or 404 within
-        :data:`~fns.strike.lag.UNDO_RETRY` (a replica that can't see it yet)."""
+        """One undo request, retried within :data:`~fns.strike.lag.UNDO_RETRY` where
+        a replica may not see the new object yet: ``removePassword`` on 400 or 404,
+        S4's escalated ``DELETE`` of its assignment on 403 or 404 (the token stays
+        in memory for every attempt)."""
         target = next(iter(values.values()), None) if values else None
-        lagging = u.operation.endswith("/removePassword")
-        waits = UNDO_RETRY.waits() if lagging else iter(())
+        retry_on = _undo_retry_statuses(w, u)
+        waits = UNDO_RETRY.waits() if retry_on else iter(())
         attempt = 0
         while True:
             attempt += 1
@@ -656,7 +669,7 @@ class _Engine:
                 return
             code, aadsts = error_info(resp.body)
             out.errors.append(CallError("undo", attempt, resp.status, code, aadsts))
-            wait = next(waits, None) if resp.status in UNDO_RETRY_STATUSES else None
+            wait = next(waits, None) if resp.status in retry_on else None
             self.event(
                 w.key,
                 "undo-result",

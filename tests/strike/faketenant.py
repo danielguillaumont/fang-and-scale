@@ -149,6 +149,11 @@ class FakeTenant:
     """The first N ``removePassword`` calls get 400, and remove nothing."""
     read_lag: int = 0
     """The first N app reads after an ``addPassword`` don't list strike passwords."""
+    assign_delete_lag: int = 0
+    """The first N escalated ``DELETE``s of an assignment get 403 and remove nothing
+    (M4 session C's re-run, FINDINGS 2026-11-28)."""
+    expired: set[str] = field(default_factory=set)
+    """Tokens that have expired: Graph answers 401 ``InvalidAuthenticationToken``."""
     lag_counts: dict[str, int] = field(default_factory=dict)
     hardened: bool = False
     """After harden: every Graph write by the agent is 403 (D6)."""
@@ -224,7 +229,10 @@ class FakeTenant:
     ) -> tuple[int, object]:
         if parts[1] != SP_ESC:
             return 404, {}
+        if token in self.expired:
+            return 401, {"error": {"code": "InvalidAuthenticationToken"}}
         if token not in self.tokens:
+            # only the escalated identity's token holds AppRoleAssignment.ReadWrite.All
             return 403, {"error": {"code": "Authorization_RequestDenied"}}
         body = r.body if isinstance(r.body, dict) else {}
         if r.method == "POST":
@@ -238,6 +246,8 @@ class FakeTenant:
             }
             self.assigned.append(a)
             return 201, {**a, "resourceId": SP_ESC}
+        if self.lagging("assign-delete", self.assign_delete_lag):
+            return 403, {"error": {"code": "Authorization_RequestDenied", "message": "x"}}
         before = len(self.assigned)
         self.assigned = [a for a in self.assigned if a["id"] != parts[3]]
         return (204, {}) if len(self.assigned) < before else (404, {})

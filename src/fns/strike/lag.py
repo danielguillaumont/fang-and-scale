@@ -10,6 +10,8 @@ limit (DECISIONS 2026-11-28, pending review):
 - S4's token request, only on :data:`TOKEN_RETRY_AADSTS` and never past the plan's
   expiry (:data:`TOKEN_RETRY`);
 - S3's undo, ``removePassword``, on 400 or 404 (:data:`UNDO_RETRY`);
+- S4's undo, the escalated ``DELETE`` of its assignment, on 403 or 404, with the
+  token still held in memory (:data:`UNDO_RETRY`, :data:`ASSIGN_UNDO_RETRY_STATUSES`);
 - verification of the objects a strike created: a password's ``keyId`` and S4's
   assignment ``id`` (:data:`VERIFY_RETRY`).
 
@@ -70,6 +72,12 @@ replicated yet gets. Any other code (expired secret, disabled app, consent) won'
 change with time, so it is not retried."""
 UNDO_RETRY_STATUSES: Final = frozenset({400, 404})
 """``removePassword`` on a keyId the answering replica can't see yet."""
+ASSIGN_UNDO_RETRY_STATUSES: Final = frozenset({403, 404})
+"""S4's ``DELETE .../appRoleAssignedTo/{id}`` as the escalated identity, one second
+after its own 201: M4 session C's re-run got 403 ``Authorization_RequestDenied``
+with a token holding ``AppRoleAssignment.ReadWrite.All``, which Microsoft Learn
+documents as enough (FINDINGS 2026-11-28). Likely lag on the new assignment, not
+confirmed. A 401 (an expired or refused token) is not retried: it won't change."""
 
 _CODE: Final = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
 _AADSTS: Final = re.compile(r"^AADSTS(\d{1,9})\b")

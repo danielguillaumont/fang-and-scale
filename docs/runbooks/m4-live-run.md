@@ -750,12 +750,14 @@ The keys from `listKeys`, the password from `addPassword` and S4's token are
 never printed, journaled or written to disk: the transport strips them first.
 For the token, the journal holds only its `oid` and `roles` claims.
 
-**Replication lag** (FINDINGS 2026-11-28, session C): Entra may refuse a password
-it has just created. The run then waits and tries again, every 10 seconds for
-up to 2 minutes, in three places: S4's token request (only on `AADSTS7000215`,
-and never past the plan's expiry), S3's `removePassword` (on 400 or 404), and
-the read-back of the strike's own password and assignment. A slow C4a (up to
-about 8 more minutes) is that, not a hang. `strike-run.json` lists each refused
+**Replication lag** (FINDINGS 2026-11-28, session C and its re-run): Entra may
+refuse an object it has just created. The run then waits and tries again, every
+10 seconds for up to 2 minutes, in four places: S4's token request (only on
+`AADSTS7000215`, and never past the plan's expiry), S3's `removePassword` (on 400
+or 404), S4's undo, the `DELETE` of its assignment as the escalated identity (on
+403 or 404, with the token held in memory only), and the read-back of the
+strike's own password and assignment. A slow C4a (up to about 10 more minutes)
+is that, not a hang. `strike-run.json` lists each refused
 call under `errors`: its status, error code and AADSTS number, never a secret.
 
 - **`S4/token` `denied` with status 401:** Entra still refused S3's password
@@ -765,6 +767,11 @@ call under `errors`: its status, error code and AADSTS number, never a secret.
   (`oid` not `app-escalation-target`'s service principal, or `roles` without
   `AppRoleAssignment.ReadWrite.All`). Nothing was assigned and S3's password is
   already removed. That is a FINDINGS entry, not a stop.
+- **`S4/assign` undo `403` (or `401`):** the `DELETE` was still refused after 2
+  minutes (a `401` means the token expired or was refused, and is not retried).
+  The run exits 5 and prints the `az rest --method delete` for that assignment:
+  run it as yourself, then go to [Emergency cleanup](#emergency-cleanup), step 2,
+  "S4". S3's password was still removed.
 - **`needs-emergency-cleanup` in the undo column:** the marker assignment is
   still there and only the token could have removed it. Go to
   [Emergency cleanup](#emergency-cleanup), step 2, "S4".

@@ -1,5 +1,28 @@
 # Status
 
+## M4 session C re-run: S4 observed live, its undo now retries (#112, 2026-11-28)
+
+The re-run (S3, S4 on #111) confirmed #111's retries live: the token got
+`AADSTS7000215` on attempt 1 and 200 on attempt 2, S3's password was removed
+(204) and seen gone. S4 is observed: the safety stop passed and the marker
+assignment got 201. Its undo `DELETE` got 403 `Authorization_RequestDenied`;
+verification said "still present", exit 5 with the right manual step, and the
+admin deleted the assignment by hand.
+
+The gate journal shows the `DELETE` was sent as the escalated identity with the
+same token as the 201, not as the agent, and that token held the permission
+Microsoft documents for it. So the undo order is unchanged. #112 retries that
+`DELETE` on 403 or 404 (every 10 s, up to 120 s, token in memory only); a 401
+(expired or refused token) is not retried and stays exit 5 with the manual step;
+S3's undo always runs. Tests: a fake tenant where only the escalated identity can
+delete, a `DELETE` that lags then works, one that never works, and a token that
+expires between the write and the undo. FINDINGS row added; the #111 row is
+marked confirmed live.
+
+**Needs Daniel:** review the DECISIONS row (S4's undo retry, pending review),
+plus #111's two rows if not done yet. Next session C: the journal should show
+any `DELETE` retries.
+
 ## M4 session C: the false "clean" is fixed offline (#111, 2026-11-28)
 
 Session C's strike run printed exit 0 "clean" while S3's password
