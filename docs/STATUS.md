@@ -1,5 +1,46 @@
 # Status
 
+## M4 session C is complete (2026-11-28, recorded in #113)
+
+Three strike runs, on the lab tenant (relative times only; details in FINDINGS
+2026-11-28):
+
+| Run | Strikes, code | Result |
+| --- | --- | --- |
+| 1 | S1 to S4, before #111 | S1 and S2 clean. S3's undo 400, S4's token 401, and a false "clean": the fix is #111 |
+| 2 | S3, S4 on #111 | token `AADSTS7000215` on attempt 1, 200 on retry; S4/assign 201, so **S4 is observed**. The escalated `DELETE` got 403: exit 5 with the right manual step, cleaned by hand. The fix is #112 |
+| 3 | S3, S4 on #112 | token lag recovered on attempt 2; `DELETE` 403 on attempt 1, 204 on attempt 2; both checks "seen, and is gone"; **exit 0**; the admin check found nothing left |
+
+**Detections:** all 5 strike types fired. First alert after the strike: `listKeys`
+about 36 min, Key Vault change about 6, credential added about 6 to 8, Graph app
+role granted about 8, sign-in with a non-key credential about 23. Suppression is
+off, so each rule re-alerted on every 15-minute run: FINDINGS row, and a DECISIONS
+row **pending review** proposing `suppression_enabled` for 1 hour. The rules are
+unchanged.
+
+**Recorded in #113:**
+
+- FINDINGS rows for runs 2 and 3 and for the detection latencies; #111's and
+  #112's "not yet confirmed live" items are marked confirmed by run 3.
+- DECISIONS: Daniel approved #110 (`toint` blob rule), #111 (retry limits, exit 5)
+  and #112 (`DELETE` retry) on 2026-11-28: marked, plus an owner-review row.
+- Runbook fixes from the session:
+  - `firstSeen`, not `First`: `first` is reserved in KQL;
+  - JSON rows are counted by enumerating them, since in Windows PowerShell 5.1
+    `ConvertFrom-Json` passes an array on as one object. The same bug was fixed in
+    the M3 and log-path-check runbooks' "exactly one certificate" checks, and a
+    test now covers every runbook;
+  - every profile-folder delete retries for up to 2 minutes.
+- Session D checked against #111/#112: D6c's Expect matches the after-harden
+  replay (now pinned by `tests/strike/test_replay.py`). E1b now says what to do
+  with exit 5 and an `UNCONFIRMED` that stays. New D6d is the admin's own check
+  after D6c, like C4b. C6b waits for five alert names and C6c lists the fifth
+  rule (S4's token sign-in).
+- `fixtures/lab-run-4` (session A's baseline): the no-real-IDs scan passes on it,
+  and `_idmap.json` stays gitignored. It goes in its own PR, as the runbook says.
+
+**Needs Daniel:** review the suppression row (pending review). Session D next.
+
 ## M4 session C re-run: S4 observed live, its undo now retries (#112, 2026-11-28)
 
 The re-run (S3, S4 on #111) confirmed #111's retries live: the token got
@@ -19,9 +60,9 @@ delete, a `DELETE` that lags then works, one that never works, and a token that
 expires between the write and the undo. FINDINGS row added; the #111 row is
 marked confirmed live.
 
-**Needs Daniel:** review the DECISIONS row (S4's undo retry, pending review),
-plus #111's two rows if not done yet. Next session C: the journal should show
-any `DELETE` retries.
+**Needs Daniel:** ~~review the DECISIONS row (S4's undo retry)~~: approved
+2026-11-28 (#113). ~~Next session C: the journal should show any `DELETE`
+retries~~: run 3 did (403, then 204).
 
 ## M4 session C: the false "clean" is fixed offline (#111, 2026-11-28)
 
@@ -52,9 +93,9 @@ no `fns strike`/`scout`/`prove` run, no Terraform apply.
   tests). A first draft hung the suite (`Retry(0, 0)` looped, and cleanup tests
   fell back to real sleeps); both are fixed and covered.
 
-**Needs Daniel:** review the two DECISIONS rows (2026-11-28, pending review):
-the retry limits, and the exit-5 rule. Next session C: check that `journal.sqlite`
-shows any retries, and that C4b prints `0`.
+**Needs Daniel:** ~~review the two DECISIONS rows (the retry limits, the exit-5
+rule)~~: approved 2026-11-28 (#113). ~~Next session C: check the retries and
+C4b~~: runs 2 and 3 did.
 
 ## M4 session B: live findings (2026-11-28, session in progress)
 
@@ -66,7 +107,7 @@ Daniel is running session B. Claude Code makes no Azure, `az`, Terraform apply o
   created 10 of 11 rules. The rule uses `toint(StatusCode)`, the samples carry
   it as a string, and the offline evaluator now refuses `between` on a string.
   `lab/detections.json` is regenerated. Next `lab-up` should create the 11th
-  rule. One DECISIONS row, pending review.
+  rule. Its DECISIONS row is approved (2026-11-28, #113).
 - **Recorded, runbook fixed in #111:** `Microsoft.SecurityInsights` and
   `Microsoft.OperationsManagement` were `NotRegistered`; Terraform's Sentinel
   onboarding kept returning 401 after registering, the portal worked and was
