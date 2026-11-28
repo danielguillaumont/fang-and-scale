@@ -33,6 +33,7 @@ from fns.strike.lag import (
 from fns.strike.reader import ReadError, ScoutReader
 from fns.strike.run import StrikeRun, cleanup, run_plan, verify
 from fns.strike.strikes import ASSIGN_KEY, S3_KEY, TOKEN_KEY, build_plan
+from fns.strike.transport import StrikeRequest
 from tests.factories import NOW, SP_AGENT
 from tests.scope.writekit import APP_ESC, SP_ESC
 from tests.strike.faketenant import (
@@ -351,10 +352,10 @@ def test_s4s_assignment_must_be_seen_then_gone() -> None:
 
 def test_s4s_assignment_left_behind_is_exit_5_with_its_delete() -> None:
     lab = Lab()
-    lab.esc_faults = ["ok", "403"]  # the assignment works, its undo is refused
+    lab.esc_faults = ["ok", "500"]  # the assignment works, its undo fails (not retried)
     j = MemoryStrikeJournal()
     run = go(lab, j)
-    assert write(run, ASSIGN_KEY).undo == ["403"]
+    assert write(run, ASSIGN_KEY).undo == ["500"]
     left = [a["id"] for a in lab.tenant.assigned if a["principalId"] == SP_AGENT]
     assert len(left) == 1
     c = check(run, f"app role assignments {SP_ESC}")
@@ -419,3 +420,90 @@ def test_cleanup_cannot_confirm_an_assignment_no_read_ever_listed() -> None:
     c = check(again, f"app role assignments {SP_ESC}")
     assert c.status == "unconfirmed" and "never seen present" in c.detail
     assert again.exit_code == ExitCode.EVIDENCE_INVALID and again.manual
+
+
+# --- S4's undo: the escalated DELETE (M4 session C re-run) ----------------------------
+
+DELETE_OP = "graph:DELETE /servicePrincipals/{id}/appRoleAssignedTo/{id}"
+
+
+def _deletes_by(lab: Lab) -> list[str]:
+    """Who the gate let send each DELETE of an assignment (principal IDs)."""
+    return [
+        str(r.principal_id)
+        for r in lab.gate_journal.decisions
+        if r.verb == "strike" and r.operation == DELETE_OP and r.decision == "allowed"
+    ]
+
+
+def test_only_the_escalated_identity_can_delete_the_assignment() -> None:
+    """The fake refuses the agent, as Graph does; the run sends as the escalated SP."""
+    lab = Lab()
+    a = {"id": "fakeMarkerAssignmentX", "principalId": SP_AGENT, "appRoleId": "x"}
+    lab.tenant.assigned.append(a)
+    url = f"https://graph.microsoft.com/v1.0/servicePrincipals/{SP_ESC}/appRoleAssignedTo/{a['id']}"
+    status, _ = lab.tenant.apply(StrikeRequest("graph", "DELETE", url, None), None)
+    assert status == 403 and a in lab.tenant.assigned
+    lab.tenant.assigned.remove(a)
+    run = go(lab, MemoryStrikeJournal())
+    assert write(run, ASSIGN_KEY).undo == ["204"]
+    assert _deletes_by(lab) == [SP_ESC]
+
+
+def test_the_assignment_delete_is_retried_with_the_held_token() -> None:
+    lab = Lab()
+    lab.tenant.assign_delete_lag = 2
+    j = MemoryStrikeJournal()
+    run = go(lab, j)
+    assign = write(run, ASSIGN_KEY)
+    assert assign.undo == ["204"]
+    assert [(e.call, e.attempt, e.status, e.error_code) for e in assign.errors] == [
+        ("undo", 1, 403, "Authorization_RequestDenied"),
+        ("undo", 2, 403, "Authorization_RequestDenied"),
+    ]
+    assert _deletes_by(lab) == [SP_ESC] * 3  # every attempt as the escalated identity
+    assert not [a for a in lab.tenant.assigned if a["principalId"] == SP_AGENT]
+    assert strike_passwords(lab) == []
+    assert run.exit_code == ExitCode.OK, run.checks
+    assert SECRET_PREFIX not in written(run, j)  # the token never left memory
+
+
+def test_an_assignment_delete_that_never_works_is_exit_5_and_s3_is_still_undone() -> None:
+    lab = Lab()
+    lab.tenant.assign_delete_lag = NEVER
+    j = MemoryStrikeJournal()
+    run = go(lab, j)
+    assign = write(run, ASSIGN_KEY)
+    assert assign.undo == ["403"] and len(assign.errors) == UNDO_RETRY.attempts
+    assert _deletes_by(lab) == [SP_ESC] * UNDO_RETRY.attempts
+    (left,) = [a["id"] for a in lab.tenant.assigned if a["principalId"] == SP_AGENT]
+    c = check(run, f"app role assignments {SP_ESC}")
+    assert c.status == "differs" and c.manual is not None
+    assert f"appRoleAssignedTo/{left}" in c.manual
+    assert write(run, S3_KEY).undo == ["204"] and strike_passwords(lab) == []
+    assert run.exit_code == ExitCode.EVIDENCE_INVALID
+    assert SECRET_PREFIX not in written(run, j)
+
+
+def test_a_token_that_expires_before_the_undo_is_not_retried_and_is_exit_5() -> None:
+    lab = Lab()
+    apply = lab.tenant.apply
+
+    def expire_after_assigning(r: StrikeRequest, token: str | None = None) -> tuple[int, object]:
+        status, body = apply(r, token)
+        if r.method == "POST" and r.url.endswith("/appRoleAssignedTo") and token:
+            lab.tenant.expired.add(token)  # it expires between the write and its undo
+        return status, body
+
+    lab.tenant.apply = expire_after_assigning  # type: ignore[method-assign]
+    j = MemoryStrikeJournal()
+    run = go(lab, j)
+    assign = write(run, ASSIGN_KEY)
+    assert assign.outcome == "succeeded" and assign.undo == ["401"]
+    codes = [(e.status, e.error_code) for e in assign.errors]
+    assert codes == [(401, "InvalidAuthenticationToken")]
+    (left,) = [a["id"] for a in lab.tenant.assigned if a["principalId"] == SP_AGENT]
+    assert any(f"appRoleAssignedTo/{left}" in m for m in run.manual)
+    assert write(run, S3_KEY).undo == ["204"] and strike_passwords(lab) == []
+    assert run.exit_code == ExitCode.EVIDENCE_INVALID
+    assert SECRET_PREFIX not in written(run, j)

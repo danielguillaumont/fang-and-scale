@@ -23,6 +23,9 @@ version may change file formats; each change is listed here.
   `removePassword` on 400 or 404, every 10 s for up to 120 s, and verification
   must see the strike's own `keyId` (and S4's assignment `id`) before it counts
   as gone (#111).
+- S4's undo, the escalated `DELETE` of the marker assignment, is retried on 403
+  or 404 every 10 s for up to 120 s with the token held in memory; a 401 is not
+  retried (#112).
 
 ## [0.2.0] - 2026-11-28
 
