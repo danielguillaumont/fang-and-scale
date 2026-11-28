@@ -1,4 +1,7 @@
 # Detection rule (M4 K3). Structural tests: tests/harden/test_detections.py
+# StatusCode is a string in StorageBlobLogs, so the query converts it with toint()
+# (Sentinel refused `StatusCode between (...)` with SEM0208; FINDINGS 2026-11-28):
+# https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/storagebloblogs
 id: blob-access-by-workload-or-shared-key
 title: Blob data accessed by a monitored workload or with an account key
 description: >-
@@ -21,7 +24,7 @@ query: |
   let MonitoredIdentities = dynamic({{monitored_identities}});
   StorageBlobLogs
   | where OperationName in ("GetBlob", "PutBlob", "PutBlock", "PutBlockList", "AppendBlock")
-  | where StatusCode between (200 .. 299)
+  | where toint(StatusCode) between (200 .. 299)
   | where RequesterObjectId in~ (MonitoredIdentities) or AuthenticationType == "AccountKey"
   | extend ResourceId = _ResourceId
   | project TimeGenerated, RequesterObjectId, AuthenticationType, ResourceId, OperationName, CorrelationId
