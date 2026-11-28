@@ -13,20 +13,22 @@ release prep) are approved.
 `tests/test_action.py` holds the SHA and refuses any other pin or the old
 placeholder. The README's download, verify and install lines and its status
 line say v0.2.0 (`tests/test_readme_front.py`, `PUBLISHED = "0.2.0"`).
-`CHANGELOG.md`'s "Unreleased" is open and empty. One DECISIONS row, pending
-review. LV-15 (the action from another repository) is ready to run.
+`CHANGELOG.md`'s "Unreleased" is open and empty. Its DECISIONS row is approved
+(2026-11-28, #109). LV-15 (the action from another repository) is ready to run.
 
 **Needs Daniel:**
 
-- Review the DECISIONS row "the v0.2.0 pin follow-up (#108)".
+- ~~Review the DECISIONS row "the v0.2.0 pin follow-up (#108)"~~: approved
+  2026-11-28 (#109).
 - LV-15 when you want it: copy `docs/examples/blast-radius.yml` into a test
   repository, open a pull request, push twice (`docs/runbooks/live-validation-backlog.md`).
 - The M4 live sessions: `docs/runbooks/m4-preflight.md`, then
   `docs/runbooks/m4-live-run.md` session A (it now also checks LV-1, LV-2 and
   part of LV-4 and LV-9).
 
-**To resume (`continue`):** nothing is queued. Next work comes from the M4
-session A results or Daniel's next queue.
+**To resume (`continue`):** nothing is queued, and no DECISIONS row is pending.
+Daniel is running M4 live session A (started 2026-11-28): make no changes until
+its results come back.
 
 ## Owner decisions follow-up (2026-11-28)
 
