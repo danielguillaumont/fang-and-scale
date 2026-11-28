@@ -77,6 +77,7 @@ def go(lab: Lab, plan: StrikePlan, journal: MemoryStrikeJournal, **over: Any) ->
         "journal": journal,
         "mode": "FIXTURE",
         "clock": lab.clock,
+        "sleep": lab.sleep,
         "escalation": lab.escalation(),
     }
     kwargs.update(over)
@@ -322,6 +323,8 @@ def test_a_failed_removal_leaves_exit_5_and_cleanup_cannot_fix_it() -> None:
             transport=FakeWrites(lab.tenant),
             reader=lab.reader(),
             journal=journal,
+            clock=lab.clock,
+            sleep=lab.sleep,
         )
 
     again = clean()

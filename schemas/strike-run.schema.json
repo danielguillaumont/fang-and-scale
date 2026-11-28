@@ -1,5 +1,72 @@
 {
   "$defs": {
+    "StrikeCallErrorRecord": {
+      "additionalProperties": false,
+      "description": "One non-2xx (or unanswered) call: its status and error codes, never a body.",
+      "properties": {
+        "aadsts": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The AADSTS number of a token endpoint refusal.",
+          "title": "Aadsts"
+        },
+        "attempt": {
+          "minimum": 1,
+          "title": "Attempt",
+          "type": "integer"
+        },
+        "call": {
+          "enum": [
+            "write",
+            "token",
+            "undo",
+            "read"
+          ],
+          "title": "Call",
+          "type": "string"
+        },
+        "error_code": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_.-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Graph or ARM ``error.code``, or the token endpoint's ``error``.",
+          "title": "Error Code"
+        },
+        "status": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Status"
+        }
+      },
+      "required": [
+        "call",
+        "attempt"
+      ],
+      "title": "StrikeCallErrorRecord",
+      "type": "object"
+    },
     "StrikeCheckRecord": {
       "additionalProperties": false,
       "properties": {
@@ -7,9 +74,48 @@
           "title": "Detail",
           "type": "string"
         },
+        "errors": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/StrikeCallErrorRecord"
+          },
+          "title": "Errors",
+          "type": "array"
+        },
+        "manual": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The manual cleanup step when the check is not ok (no secrets).",
+          "title": "Manual"
+        },
         "ok": {
           "title": "Ok",
           "type": "boolean"
+        },
+        "state": {
+          "anyOf": [
+            {
+              "enum": [
+                "ok",
+                "differs",
+                "unconfirmed"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "``unconfirmed``: the check could not prove the object is back as before.",
+          "title": "State"
         },
         "what": {
           "minLength": 1,
@@ -28,6 +134,15 @@
     "StrikeWriteRecord": {
       "additionalProperties": false,
       "properties": {
+        "errors": {
+          "default": [],
+          "description": "Every non-2xx call for this write: the write, each token or undo attempt.",
+          "items": {
+            "$ref": "#/$defs/StrikeCallErrorRecord"
+          },
+          "title": "Errors",
+          "type": "array"
+        },
         "expect": {
           "enum": [
             "allowed",
@@ -81,7 +196,7 @@
         },
         "undo": {
           "default": [],
-          "description": "The status of each undo request sent, in order (empty: nothing to undo).",
+          "description": "The final status of each undo request sent, after its retries, in order.",
           "items": {
             "type": "string"
           },
@@ -136,6 +251,15 @@
       "default": null,
       "description": "Where the run's journal was written (a local path; not shown in reports).",
       "title": "Journal"
+    },
+    "manual_cleanup": {
+      "default": [],
+      "description": "One manual step per object an undo or a check left behind (exit 5).",
+      "items": {
+        "type": "string"
+      },
+      "title": "Manual Cleanup",
+      "type": "array"
     },
     "mode": {
       "enum": [

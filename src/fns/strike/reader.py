@@ -17,6 +17,7 @@ from fns.adapters.azure.http import ARM_BASE, GRAPH_BASE, ApiRequest, Transport
 from fns.scope.gate import Gate
 from fns.scope.targets import ArmTarget, DirectoryTarget
 from fns.scope.writes import ARM_API_VERSIONS
+from fns.strike.lag import error_info
 
 OP_STORAGE_READ: Final = "arm:Microsoft.Storage/storageAccounts/read"
 OP_VAULT_READ: Final = "arm:Microsoft.KeyVault/vaults/read"
@@ -29,7 +30,17 @@ SP_SELECT: Final = "id,appId,displayName,tags,appOwnerOrganizationId,appRoles"
 
 
 class ReadError(RuntimeError):
-    """A strike read failed; the strike does not start, or verification fails."""
+    """A strike read failed; the strike does not start, or verification fails.
+
+    ``status`` and ``error_code`` (Graph or ARM ``error.code``) are kept for
+    ``strike-run.json``; the message never holds a response body."""
+
+    def __init__(
+        self, message: str, *, status: int | None = None, error_code: str | None = None
+    ) -> None:
+        super().__init__(message)
+        self.status = status
+        self.error_code = error_code
 
 
 class LabReader(Protocol):
@@ -67,7 +78,12 @@ class ScoutReader:
             url=request.url,
         )
         if not response.ok:
-            raise ReadError(f"{request.operation} returned {response.status}")
+            code, _ = error_info(response.body)
+            raise ReadError(
+                f"{request.operation} returned {response.status}",
+                status=response.status,
+                error_code=code,
+            )
         return response.body
 
     def storage_account(self, arm_id: str) -> dict[str, Any]:

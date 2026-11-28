@@ -70,7 +70,7 @@ Paste it, read the plan, type the answer yourself.
 
 | Block | Command | Plan to expect |
 | --- | --- | --- |
-| A2b, B1b, C1a, D3b | `uv run poe lab-up` | the counts in that step |
+| A2b, B1b, C1b, D3b | `uv run poe lab-up` | the counts in that step |
 | D5b | `terraform -chdir=lab apply "-replace=time_offset.strike_expiry[0]"` | 2 to add, 0 to change, 2 to destroy |
 | B0c, C0c, D0c, only if the scope has less than a day left | `terraform -chdir=lab apply "-replace=time_offset.scope_expiry"` (renews the scope) | 2 to add, 0 to change, 2 to destroy |
 | T1; emergency E4 | `uv run poe lab-down` | everything A2, B1 and C1 added, less the two grants D3 removed |

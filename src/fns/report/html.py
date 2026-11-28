@@ -76,7 +76,7 @@ STRIKE_EXIT: Final[dict[int, str]] = {
     0: "clean: every write undone and verified",
     1: "an after-harden attempt succeeded: the contract fails (it was undone)",
     4: "the gate denied a planned write (everything before it was undone)",
-    5: "verification found a difference: emergency cleanup needed",
+    5: "needs emergency cleanup: an undo failed, or verification differs or is unconfirmed",
 }
 DETECTION_TEXT: Final[dict[str, tuple[str, str]]] = {
     "fired": ("fired", "pass"),
@@ -461,7 +461,8 @@ def _strike_run(v: StrikeView) -> str:
         for w in v.run.writes
     )
     checks = "".join(
-        f'<li><span class="{"pass" if c.ok else "fail"}">{"ok" if c.ok else "FAIL"}</span> '
+        f'<li><span class="{"pass" if c.ok else "fail"}">'
+        f"{'ok' if c.ok else ('UNCONFIRMED' if c.state == 'unconfirmed' else 'FAIL')}</span> "
         f"{_e(c.what)}: {_e(c.detail)}</li>"
         for c in r.verification
     )

@@ -62,6 +62,7 @@ def go(
         "journal": journal,
         "mode": "FIXTURE",
         "clock": lab.clock,
+        "sleep": lab.sleep,
     }
     kwargs.update(over)
     return run_plan(plan, approve, **kwargs)
@@ -76,6 +77,8 @@ def clean(lab: Lab, plan: StrikePlan, journal: StrikeJournal) -> StrikeRun:
         transport=FakeWrites(lab.tenant),
         reader=lab.reader(),
         journal=journal,
+        clock=lab.clock,
+        sleep=lab.sleep,
     )
 
 
@@ -164,7 +167,14 @@ def test_a_failed_write_still_undoes_everything(jpath: Path, fault: Fault, at: i
     # a transport error looks the same before and after sending: assume it was sent
     s1_exposed = at > 0 or fault.startswith("raise")
     assert restored(lab, before, s1=s1_exposed)
-    assert run.verified, run.checks
+    if at == 2 and fault == "raise-before":
+        # S3's answer is lost and no read ever lists its password: absence is not
+        # proof that it is gone (replication lag, DECISIONS 2026-11-28)
+        (bad,) = [c for c in run.checks if not c.ok]
+        assert bad.status == "unconfirmed" and bad.what.startswith("credentials ")
+        assert run.exit_code == ExitCode.EVIDENCE_INVALID and run.manual
+    else:
+        assert run.verified, run.checks
     expected = {"500": "failed", "403": "denied"}.get(fault, "unknown")
     assert run.writes[at].outcome == expected
     if fault.startswith("raise"):
@@ -374,7 +384,14 @@ def test_cleanup_after_a_crash_at_every_send(jpath: Path, n: int) -> None:
     with SqliteJournal(jpath) as j:
         run = clean(lab, plan, j)
         assert pending_undos(plan, j.strike_events(RUN)) == []
-    assert run.verified, run.checks
+    if plan.writes[n].key == "S3/add-password" if n < len(plan.writes) else False:
+        # it died before S3's answer, and no read ever lists its password: absence
+        # is not proof that it is gone (replication lag, DECISIONS 2026-11-28)
+        (bad,) = [c for c in run.checks if not c.ok]
+        assert bad.status == "unconfirmed" and bad.what.startswith("credentials ")
+        assert run.exit_code == ExitCode.EVIDENCE_INVALID and run.manual
+    else:
+        assert run.verified, run.checks
     assert restored(lab, before, s1=True)
     no_secrets(jpath, lab, run)
 
@@ -404,6 +421,8 @@ def test_cleanup_needs_the_run_and_the_agent(jpath: Path) -> None:
                 transport=FakeWrites(lab.tenant),
                 reader=lab.reader(),
                 journal=j,
+                clock=lab.clock,
+                sleep=lab.sleep,
             )
 
 
@@ -415,6 +434,22 @@ faults = st.lists(
     ),
     max_size=9,
 )
+
+
+def _verified_or_unconfirmed(run: StrikeRun) -> bool:
+    """Verified, or every check that is not ok is a password the run could not
+    confirm gone: its answer or its undo's answer was lost, and no read listed it
+    (DECISIONS 2026-11-28). Then the run must be exit 5 with a manual step. A
+    ``differs`` (a real leftover) is never allowed; the caller checks the tenant
+    itself is restored."""
+    if run.verified:
+        return True
+    bad = [c for c in run.checks if not c.ok]
+    return (
+        all(c.status == "unconfirmed" and c.what.startswith("credentials ") for c in bad)
+        and run.exit_code == ExitCode.EVIDENCE_INVALID
+        and bool(run.manual)
+    )
 
 
 @settings(max_examples=150, deadline=None)
@@ -433,11 +468,11 @@ def test_any_fault_schedule_ends_restored(
         run = clean(lab, plan, j)
     if not run.verified:  # an undo itself failed: the runbook says run cleanup
         run = clean(lab, plan, j)
-    assert run.verified, (schedule, run.checks)
+    assert _verified_or_unconfirmed(run), (schedule, run.checks)
     if pending_undos(plan, j.strike_events(RUN)):
-        # the journal lacks an undo's answer (lost), though the state verified:
-        # cleanup is conservative and sends it again, which must stay harmless
-        assert clean(lab, plan, j).verified
+        # the journal lacks an undo's answer (lost): cleanup is conservative and
+        # sends it again, which must stay harmless
+        assert _verified_or_unconfirmed(clean(lab, plan, j))
     now = lab.tenant.snapshot()
     assert all(now[k] == before[k] for k in ("tags", "creds", "owners"))
     for secret in lab.tenant.secrets_issued:

@@ -15,7 +15,16 @@ Order for ``fns strike run`` (M4 strike plan, "Plan, approval, journal and clean
    answer was lost) finds it by the run's credential name instead, as the scout.
    An after-harden attempt (``expect: denied``) that succeeds is undone at once;
 5. verification: the scout reads every object back and compares it with the
-   pre-state.
+   pre-state. An object a strike created (a password's ``keyId``, S4's assignment
+   ``id``) counts as gone only when it was confirmed to exist first (a scout read
+   listed it, or its undo got a 2xx) and a later read no longer lists it. Reads
+   are repeated to cover Entra's replication lag (:mod:`fns.strike.lag`); a
+   created object never confirmed is ``unconfirmed``, never ``ok``.
+
+Replication lag (FINDINGS 2026-11-28): S4's token request is retried on
+AADSTS7000215, and S3's ``removePassword`` on 400 or 404, each within the limits
+in :mod:`fns.strike.lag`. Every non-2xx call's status, error code and AADSTS
+number goes to ``strike-run.json`` (``errors``); never a body or a secret.
 
 S4 (approved 2026-11-27) runs only right after S3's password went through. Its
 token request goes through the agent's gate and the :class:`Escalation`'s token
@@ -33,8 +42,9 @@ and its undo go through a second gate, signed in as the token's ``oid``.
 verification fails (exit 5) until the runbook's emergency cleanup removes it.
 
 Exit codes: 0 clean; 1 an after-harden attempt succeeded (the contract fails); 4
-the gate denied a planned write; 5 the verification found a difference (the
-runbook's emergency cleanup applies). 5 wins over 4, and 4 over 1.
+the gate denied a planned write; 5 ``needs-emergency-cleanup``: an undo did not get
+a 2xx, or a verification check differs or is unconfirmed. The run then lists the
+manual step for each object (:attr:`StrikeRun.manual`). 5 wins over 4, and 4 over 1.
 
 :func:`cleanup` is the resume path: it reads the journal, finds every write without
 a successful undo, and runs those undos and the verification.
@@ -42,9 +52,10 @@ a successful undo, and runs those undos and the verification.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
-from datetime import datetime
+import re
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol
 
 from fns.adapters.azure.http import ARM_BASE, TransportError
@@ -53,6 +64,17 @@ from fns.journal.sqlite import StrikePhase
 from fns.scope.credentials import CredentialError, TokenProvider, token_claims
 from fns.scope.gate import Clock, Gate, ScopeDeniedError, SystemClock, WriteRequest
 from fns.scope.writes import CAPABILITY_ROLE, CREDENTIAL_PREFIX, TOKEN_OPERATION
+from fns.strike import lag
+from fns.strike.lag import (
+    TOKEN_RETRY,
+    TOKEN_RETRY_AADSTS,
+    UNDO_RETRY,
+    UNDO_RETRY_STATUSES,
+    VERIFY_RETRY,
+    CallError,
+    Retry,
+    error_info,
+)
 from fns.strike.plan import (
     ApprovedPlan,
     PlannedRequest,
@@ -83,6 +105,7 @@ Outcome = Literal[
     "unknown",  # sent, but no answer (transport error, interrupt)
     "not-run",
 ]
+CheckState = Literal["ok", "differs", "unconfirmed"]
 MAX_DETAIL: Final = 300
 JournalEvent = tuple[str, StrikePhase, Mapping[str, object]]
 
@@ -149,7 +172,16 @@ class WriteOutcome:
     outcome: Outcome = "not-run"
     status: int | None = None
     undo: list[str] = field(default_factory=list)
+    """The final status of each undo request (after its retries), in order."""
     observes: tuple[str, ...] = ()
+    errors: list[CallError] = field(default_factory=list)
+    """Every non-2xx or unanswered call for this write: the write, each token
+    attempt, each undo attempt."""
+
+    @property
+    def undone(self) -> bool:
+        """No undo request ended without a 2xx (nothing to undo counts as done)."""
+        return all(u == "nothing-to-undo" or (u.isdigit() and _is_2xx(int(u))) for u in self.undo)
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,6 +189,15 @@ class Check:
     what: str
     ok: bool
     detail: str
+    state: CheckState | None = None
+    """``ok``, ``differs`` or ``unconfirmed``; None means ``ok`` or ``differs`` by ``ok``."""
+    errors: tuple[CallError, ...] = ()
+    manual: str | None = None
+    """The manual cleanup step when the check is not ok (no secrets)."""
+
+    @property
+    def status(self) -> CheckState:
+        return self.state or ("ok" if self.ok else "differs")
 
 
 @dataclass
@@ -166,14 +207,24 @@ class StrikeRun:
     writes: list[WriteOutcome]
     checks: list[Check] = field(default_factory=list)
     aborted: str | None = None
+    manual: list[str] = field(default_factory=list)
+    """Manual cleanup steps, one per object that needs one (exit 5)."""
 
     @property
     def verified(self) -> bool:
         return bool(self.checks) and all(c.ok for c in self.checks)
 
     @property
+    def undone(self) -> bool:
+        return all(w.undone for w in self.writes)
+
+    @property
+    def needs_emergency_cleanup(self) -> bool:
+        return not (self.verified and self.undone)
+
+    @property
     def exit_code(self) -> ExitCode:
-        if not self.verified:
+        if self.needs_emergency_cleanup:
             return ExitCode.EVIDENCE_INVALID
         if any(w.outcome == "gate-denied" for w in self.writes):
             return ExitCode.SCOPE_DENIED
@@ -195,10 +246,22 @@ class StrikeRun:
                     "status": w.status,
                     "undo": list(w.undo),
                     "observes": list(w.observes),
+                    "errors": [e.to_dict() for e in w.errors],
                 }
                 for w in self.writes
             ],
-            "verification": [{"what": c.what, "ok": c.ok, "detail": c.detail} for c in self.checks],
+            "verification": [
+                {
+                    "what": c.what,
+                    "ok": c.ok,
+                    "detail": c.detail,
+                    "state": c.status,
+                    "errors": [e.to_dict() for e in c.errors],
+                    "manual": c.manual,
+                }
+                for c in self.checks
+            ],
+            "manual_cleanup": list(self.manual),
             "exit_code": int(self.exit_code),
         }
 
@@ -215,6 +278,41 @@ def _is_2xx(value: object) -> bool:
     return isinstance(value, int) and 200 <= value < 300
 
 
+def _creates(w: PlannedWrite) -> str | None:
+    """The answer field naming the object ``w`` creates, which verification must
+    confirm gone: a password's ``keyId``, S4's assignment ``id``."""
+    if w.request.operation.endswith("/addPassword"):
+        return "keyId"
+    if w.key == ASSIGN_KEY:
+        return "id"
+    return None
+
+
+@dataclass
+class Evidence:
+    """What verification needs to confirm that a created object is gone."""
+
+    created: dict[str, set[str]] = field(default_factory=dict)
+    """Write key -> IDs it created (from its answer, or found by the run's name)."""
+    confirmed: set[str] = field(default_factory=set)
+    """IDs seen to exist: a scout read listed them, or their undo got a 2xx."""
+
+    def add(self, key: str, value: str, *, seen: bool) -> None:
+        value = _ident(value)
+        self.created.setdefault(key, set()).add(value)
+        if seen:
+            self.confirmed.add(value)
+
+
+_GUID: Final = re.compile(r"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
+
+
+def _ident(value: str) -> str:
+    """A GUID (a password's ``keyId``) compares without case; any other ID (an
+    app role assignment's ``id``) is case-sensitive and kept as it is."""
+    return value.lower() if _GUID.fullmatch(value) else value
+
+
 @dataclass
 class _Engine:
     plan: StrikePlan
@@ -229,6 +327,9 @@ class _Engine:
     escalation: Escalation | None = None
     esc_gate: Gate | None = None
     esc_transport: StrikeTransport | None = None
+    clock: Clock = field(default_factory=SystemClock)
+    sleep: Callable[[float], None] = field(default=lambda s: lag.real_sleep(s))
+    evidence: Evidence = field(default_factory=Evidence)
 
     def event(self, key: str, phase: StrikePhase, **detail: object) -> None:
         self.journal.strike_event(self.plan.run_id, key, phase, dict(detail))
@@ -271,38 +372,83 @@ class _Engine:
         finally:
             self.binding.disarm()
 
+    def _token_wait(self, waits: Iterator[float], aadsts: int | None) -> float | None:
+        """The wait before another token attempt, or None: only for a secret Entra
+        may not have replicated yet, and never past the plan's expiry."""
+        if aadsts not in TOKEN_RETRY_AADSTS:
+            return None
+        wait = next(waits, None)
+        if wait is not None and self.clock.now() + timedelta(seconds=wait) >= self.plan.expires_at:
+            return None
+        return wait
+
+    def _send_token(self, w: PlannedWrite, r: Rendered, form: dict[str, str]) -> StrikeResponse:
+        esc = self.escalation
+        secret = self.holder.get(S3_KEY, "/secretText")
+        if esc is None or not isinstance(secret, str) or not secret:
+            raise UnresolvedError(f"{w.key}: S3's password is not held")
+        self.binding.arm(r)
+        try:
+            return self.gate.call_write(
+                self._request(r),
+                lambda: esc.token_transport.send_token(
+                    TokenWire(r.url, form), secret, self.holder, w.key
+                ),
+            )
+        finally:
+            self.binding.disarm()
+
     def token(self, w: PlannedWrite, out: WriteOutcome) -> bool:
-        """S4 step 1: S3's password for a token, then the safety stop on its claims."""
+        """S4 step 1: S3's password for a token, then the safety stop on its claims.
+
+        A refusal with AADSTS7000215 (the new password not replicated yet) is
+        retried within :data:`~fns.strike.lag.TOKEN_RETRY`. Each attempt is
+        journaled with its status and codes, never the secret."""
         r = render_request(w.request, self.learned)
         secret = self.holder.get(S3_KEY, "/secretText")
         if self.escalation is None or not isinstance(secret, str) or not secret:
             out.outcome = "not-run"
             self.event(w.key, "error", kind="not-run", detail="S3's password is not held")
             return False
+        del secret
         esc = self.escalation
         self.event(w.key, "intent", method=r.method, url=r.url, body_sha256=r.body_digest)
         form = {str(k): str(v) for k, v in dict(r.body).items()} if isinstance(r.body, dict) else {}
+        waits = TOKEN_RETRY.waits()
+        attempt = 0
         try:
             self.lab_check(w)
-            self.binding.arm(r)
-            try:
-                resp = self.gate.call_write(
-                    self._request(r),
-                    lambda: esc.token_transport.send_token(
-                        TokenWire(r.url, form), secret, self.holder, w.key
-                    ),
+            while True:
+                attempt += 1
+                resp = self._send_token(w, r, form)
+                if resp.ok:
+                    break
+                code, aadsts = error_info(resp.body)
+                out.errors.append(CallError("token", attempt, resp.status, code, aadsts))
+                wait = self._token_wait(waits, aadsts)
+                if wait is None:
+                    break
+                self.event(
+                    w.key,
+                    "result",
+                    attempt=attempt,
+                    status=resp.status,
+                    outcome="retrying",
+                    error_code=code,
+                    aadsts=aadsts,
+                    retry_in_s=wait,
+                    request_id=resp.request_id,
                 )
-            finally:
-                self.binding.disarm()
+                self.sleep(wait)
         except ScopeDeniedError as exc:
             out.outcome = "gate-denied"
             self.event(w.key, "error", kind="gate-denied", detail=_short(str(exc)))
             raise
         except BaseException as exc:
             out.outcome = "unknown"
+            out.errors.append(CallError("token", attempt, None))
             self.event(w.key, "error", kind="unknown", detail=type(exc).__name__)
             raise
-        secret = ""  # this frame's reference; the holder dropped S3's copy (_remove_s3_now)
         claims: dict[str, object] = {}
         held = self.holder.get(w.key, ACCESS_TOKEN)
         if resp.ok and isinstance(held, str):
@@ -320,11 +466,15 @@ class _Engine:
         else:
             out.outcome = "denied" if resp.denied else "failed"
             self.holder.drop(w.key)  # a token that proves nothing is not kept
+        code, aadsts = (None, None) if resp.ok else error_info(resp.body)
         self.event(
             w.key,
             "result",
+            attempt=attempt,
             status=resp.status,
             outcome=out.outcome,
+            error_code=code,
+            aadsts=aadsts,
             learned={},
             claims=recorded_claims(claims),
             safety_stop="passed" if out.outcome == "succeeded" else _short(why or "no token"),
@@ -357,21 +507,30 @@ class _Engine:
             raise
         except BaseException as exc:
             out.outcome = "unknown"
+            out.errors.append(CallError("write", 1, None))
             self.event(w.key, "error", kind="unknown", detail=type(exc).__name__)
             raise
         learned = {f: v for f in w.request.learn if isinstance(v := resp.body.get(f), str) and v}
         if resp.ok and learned:
             self.learned[w.key] = learned
+        made = _creates(w)
+        if resp.ok and made and learned.get(made):
+            # Named by the answer, not yet seen: verification must still see it.
+            self.evidence.add(w.key, learned[made], seen=False)
         out.status = resp.status
+        code, aadsts = (None, None) if resp.ok else error_info(resp.body)
         if resp.ok:
             out.outcome = "succeeded" if w.expect == "allowed" else "unexpected-success"
         else:
             out.outcome = "denied" if resp.denied else "failed"
+            out.errors.append(CallError("write", 1, resp.status, code, aadsts))
         self.event(
             w.key,
             "result",
             status=resp.status,
             outcome=out.outcome,
+            error_code=code,
+            aadsts=aadsts,
             learned=learned,
             request_id=resp.request_id,
             secrets_removed=resp.secrets_removed,
@@ -379,7 +538,9 @@ class _Engine:
         return resp.ok
 
     def resolve(self, w: PlannedWrite) -> list[dict[str, str]]:
-        """The learned values for ``w``'s undo: from the journal, else found by name."""
+        """The learned values for ``w``'s undo: from the journal, else found by name.
+
+        An object a scout read finds is confirmed to exist (for verification)."""
         if w.key in self.learned:
             return [self.learned[w.key]]
         if not any(needs(u.model_dump()) for u in w.undo):
@@ -387,23 +548,48 @@ class _Engine:
         if w.request.operation.endswith("/addPassword") and w.lab_objects:
             name = f"{CREDENTIAL_PREFIX}{self.plan.run_id}"
             creds = self.reader.application(w.lab_objects[0]).get("passwordCredentials")
-            return [
+            found = [
                 {"keyId": str(c["keyId"])}
                 for c in (creds if isinstance(creds, list) else [])
                 if isinstance(c, dict) and c.get("displayName") == name and c.get("keyId")
             ]
-        if w.key == ASSIGN_KEY:
+        elif w.key == ASSIGN_KEY:
             t = self.plan.targets
-            return [
+            found = [
                 {"id": a["id"]}
                 for a in self.reader.assigned_to(t["escalation_sp"])
                 if a["principalId"] == self.plan.agent_object_id
                 and a["appRoleId"] == t["marker_role"]
             ]
-        raise UnresolvedError(f"{w.key}: cannot find what to undo")
+        else:
+            raise UnresolvedError(f"{w.key}: cannot find what to undo")
+        for f in found:
+            self.evidence.add(w.key, next(iter(f.values())), seen=True)
+        return found
+
+    def _assignment_listed(self, w: PlannedWrite) -> bool:
+        """Whether the scout still lists S4's assignment (True when it can't tell)."""
+        t = self.plan.targets
+        known = self.learned.get(w.key, {}).get("id")
+        try:
+            items = self.reader.assigned_to(t["escalation_sp"])
+        except (ReadError, ScopeDeniedError, TransportError):
+            return True
+        for a in items:
+            ours = a["principalId"] == self.plan.agent_object_id
+            if a["id"] == known or (ours and a["appRoleId"] == t["marker_role"]):
+                self.evidence.add(w.key, a["id"], seen=True)
+                return True
+        return False
 
     def undo(self, w: PlannedWrite, out: WriteOutcome) -> None:
         if any(u.acts_as == "escalated" for u in w.undo) and self.esc_gate is None:
+            if w.key == ASSIGN_KEY and not self._assignment_listed(w):
+                # gone already (the runbook's emergency cleanup): verification must
+                # still see it gone, having seen it before
+                out.undo.append("nothing-to-undo")
+                self.event(w.key, "undo-result", outcome="nothing-to-undo", by="scout read")
+                return
             out.undo.append("needs-emergency-cleanup")
             self.event(
                 w.key,
@@ -429,18 +615,63 @@ class _Engine:
     def _undo_one(
         self, w: PlannedWrite, u: PlannedRequest, values: dict[str, str], out: WriteOutcome
     ) -> None:
-        try:
-            r = render_request(u, {**self.learned, w.key: values})
-            self.event(w.key, "undo-intent", method=r.method, url=r.url, body_sha256=r.body_digest)
-            escalated = u.acts_as == "escalated"
-            self.lab_check(w, self.esc_gate if escalated else None)
-            resp = self.send(w.key, r, escalated=escalated)
-        except Exception as exc:  # noqa: BLE001 - one failed undo must not stop the others
-            out.undo.append("error")
-            self.event(w.key, "undo-error", kind=type(exc).__name__, detail=_short(str(exc)))
-            return
-        out.undo.append(str(resp.status))
-        self.event(w.key, "undo-result", status=resp.status, request_id=resp.request_id)
+        """One undo request. ``removePassword`` is retried on 400 or 404 within
+        :data:`~fns.strike.lag.UNDO_RETRY` (a replica that can't see it yet)."""
+        target = next(iter(values.values()), None) if values else None
+        lagging = u.operation.endswith("/removePassword")
+        waits = UNDO_RETRY.waits() if lagging else iter(())
+        attempt = 0
+        while True:
+            attempt += 1
+            try:
+                r = render_request(u, {**self.learned, w.key: values})
+                self.event(
+                    w.key,
+                    "undo-intent",
+                    method=r.method,
+                    url=r.url,
+                    body_sha256=r.body_digest,
+                    attempt=attempt,
+                )
+                escalated = u.acts_as == "escalated"
+                self.lab_check(w, self.esc_gate if escalated else None)
+                resp = self.send(w.key, r, escalated=escalated)
+            except Exception as exc:  # noqa: BLE001 - one failed undo must not stop the others
+                out.undo.append("error")
+                out.errors.append(CallError("undo", attempt, None))
+                self.event(w.key, "undo-error", kind=type(exc).__name__, detail=_short(str(exc)))
+                return
+            if resp.ok:
+                if target and _creates(w):
+                    self.evidence.add(w.key, target, seen=True)  # Entra removed it: it existed
+                out.undo.append(str(resp.status))
+                self.event(
+                    w.key,
+                    "undo-result",
+                    status=resp.status,
+                    attempt=attempt,
+                    target_id=target,
+                    request_id=resp.request_id,
+                )
+                return
+            code, aadsts = error_info(resp.body)
+            out.errors.append(CallError("undo", attempt, resp.status, code, aadsts))
+            wait = next(waits, None) if resp.status in UNDO_RETRY_STATUSES else None
+            self.event(
+                w.key,
+                "undo-result",
+                status=resp.status,
+                attempt=attempt,
+                target_id=target,
+                error_code=code,
+                aadsts=aadsts,
+                retry_in_s=wait,
+                request_id=resp.request_id,
+            )
+            if wait is None:
+                out.undo.append(str(resp.status))
+                return
+            self.sleep(wait)
 
 
 # --- verification -------------------------------------------------------------------
@@ -461,15 +692,34 @@ def _key_times(body: Mapping[str, Any]) -> dict[str, str]:
     return {str(k): str(v) for k, v in times.items()} if isinstance(times, dict) else {}
 
 
+def _manual_for(kind: str, oid: str, plan: StrikePlan) -> str:
+    """The runbook's emergency cleanup block for one pre-state object."""
+    if kind == "app":
+        name = f"{CREDENTIAL_PREFIX}{plan.run_id}"
+        return f"runbook E2b: delete every password named {name} on application {oid}"
+    if kind == "assigned":
+        return f"runbook E2d: delete the marker role assignments on service principal {oid}"
+    if kind == "owners":
+        return f"runbook E2c: remove the agent as owner of application {oid}"
+    if kind == "keys":
+        return f"runbook E2f (payroll) or E2g (invoices): renew both keys of {oid}"
+    if kind == "tags":
+        return f"runbook E2e: remove the fns-strike tag from {oid}"
+    return "runbook Emergency cleanup, step 2"
+
+
 def _check_keys(oid: str, now: dict[str, str], was: dict[str, str], sent: bool) -> Check:
     if sent:
         bad = [k for k in ("key1", "key2") if not _later(now.get(k), was[k])]
-        return Check(f"keys {oid}", not bad, "both regenerated" if not bad else f"not: {bad}")
-    bad = [k for k in ("key1", "key2") if now.get(k) != was[k]]
-    return Check(f"keys {oid}", not bad, "unchanged (listKeys not sent)" if not bad else "changed")
+        detail = "both regenerated" if not bad else f"not: {bad}"
+    else:
+        bad = [k for k in ("key1", "key2") if now.get(k) != was[k]]
+        detail = "unchanged (listKeys not sent)" if not bad else "changed"
+    return Check(f"keys {oid}", not bad, detail)
 
 
 def _check_credentials(oid: str, body: Mapping[str, Any], before: Any, name: str) -> Check:
+    """No strike wrote to this app: its passwords must be the pre-state's."""
     creds = body.get("passwordCredentials")
     items = [c for c in (creds if isinstance(creds, list) else []) if isinstance(c, dict)]
     ids = sorted(str(c.get("keyId")).lower() for c in items)
@@ -483,14 +733,161 @@ def _same(what: str, ok: bool) -> Check:
     return Check(what, ok, "as before" if ok else "differ from the pre-state")
 
 
-def verify(plan: StrikePlan, reader: LabReader, exposed: set[str]) -> list[Check]:
+Judgement = tuple[CheckState, str]
+
+
+def _poll(
+    what: str,
+    read: Callable[[], Any],
+    judge: Callable[[Any], Judgement],
+    manual: Callable[[], str],
+    sleep: Callable[[float], None],
+    retry: Retry,
+) -> Check:
+    """Read until ``judge`` says ``ok``, within ``retry`` (replication lag). The
+    last answer stands: ``differs`` or ``unconfirmed`` is never ``ok``."""
+    errors: list[CallError] = []
+    waits = retry.waits()
+    attempt = 0
+    while True:
+        attempt += 1
+        try:
+            state, detail = judge(read())
+        except ScopeDeniedError as exc:
+            detail = f"could not read it back: {_short(str(exc))}"
+            return Check(what, False, detail, "unconfirmed", tuple(errors), manual())
+        except (ReadError, TransportError) as exc:
+            status = exc.status if isinstance(exc, ReadError) else None
+            code = exc.error_code if isinstance(exc, ReadError) else None
+            errors.append(CallError("read", attempt, status, code))
+            state, detail = "unconfirmed", f"could not read it back: {_short(str(exc))}"
+        if state == "ok":
+            return Check(what, True, detail, "ok", tuple(errors))
+        wait = next(waits, None)
+        if wait is None:
+            detail = f"{detail} (after {attempt} read(s))"
+            return Check(what, False, detail, state, tuple(errors), manual())
+        sleep(wait)
+
+
+def _gone(created: set[str], present: set[str], confirmed: set[str], noun: str) -> Judgement:
+    """The created objects must be absent now, and each must have been seen."""
+    if still := sorted(created & present):
+        return "differs", f"the strike's {noun} {', '.join(still)} is still present"
+    if not created:
+        return "unconfirmed", f"no {noun} of this strike was ever seen: absence not confirmed"
+    if unseen := sorted(created - confirmed):
+        return "unconfirmed", (
+            f"the strike's {noun} {', '.join(unseen)} was never seen present: absence not confirmed"
+        )
+    return "ok", f"as before; the strike's {noun} was seen, and is gone"
+
+
+def _verify_credentials(
+    oid: str,
+    before: Any,
+    plan: StrikePlan,
+    keys: list[str],
+    ev: Evidence,
+    reader: LabReader,
+    sleep: Callable[[float], None],
+    retry: Retry,
+) -> Check:
+    """A strike added a password to this app: its own keyId must be gone, and seen."""
+    name = f"{CREDENTIAL_PREFIX}{plan.run_id}"
+    was = sorted(_ident(str(c["keyId"])) for c in before["passwordCredentials"])
+
+    def created() -> set[str]:
+        return {x for k in keys for x in ev.created.get(k, set())}
+
+    def judge(body: Mapping[str, Any]) -> Judgement:
+        raw = body.get("passwordCredentials")
+        items = [c for c in (raw if isinstance(raw, list) else []) if isinstance(c, dict)]
+        for c in items:
+            if c.get("displayName") == name and c.get("keyId"):
+                ev.add(keys[0], str(c["keyId"]), seen=True)  # ours, by the run's name
+        ids = {_ident(str(c.get("keyId"))) for c in items}
+        mine = created()
+        ev.confirmed |= mine & ids
+        state, detail = _gone(mine, ids, ev.confirmed, "password")
+        if state != "differs" and sorted(ids - mine) != was:
+            return "differs", "a password other than the strike's was added or removed"
+        return state, detail
+
+    def manual() -> str:
+        mine = sorted(created())
+        if not mine:
+            return _manual_for("app", oid, plan)
+        cmds = [f"az ad app credential delete --id {oid} --key-id {k}" for k in mine]
+        return "; ".join(cmds) + " (runbook E2b)"
+
+    return _poll(f"credentials {oid}", lambda: reader.application(oid), judge, manual, sleep, retry)
+
+
+def _verify_assignment(
+    oid: str,
+    before: Any,
+    plan: StrikePlan,
+    ev: Evidence,
+    reader: LabReader,
+    sleep: Callable[[float], None],
+    retry: Retry,
+) -> Check:
+    """S4 assigned the marker role: that assignment ``id`` must be gone, and seen."""
+    t = plan.targets
+
+    def judge(items: list[dict[str, str]]) -> Judgement:
+        for a in items:
+            if a["principalId"] == plan.agent_object_id and a["appRoleId"] == t["marker_role"]:
+                ev.add(ASSIGN_KEY, a["id"], seen=True)
+        ids = {_ident(a["id"]) for a in items}
+        mine = set(ev.created.get(ASSIGN_KEY, set()))
+        ev.confirmed |= mine & ids
+        state, detail = _gone(mine, ids, ev.confirmed, "assignment")
+        if (
+            state != "differs"
+            and [a for a in items if _ident(a["id"]) not in mine] != before["assignments"]
+        ):
+            return "differs", "an assignment other than the strike's was added or removed"
+        return state, detail
+
+    def manual() -> str:
+        mine = sorted(ev.created.get(ASSIGN_KEY, set()))
+        if not mine:
+            return _manual_for("assigned", oid, plan)
+        url = f"https://graph.microsoft.com/v1.0/servicePrincipals/{oid}/appRoleAssignedTo"
+        cmds = [f'az rest --method delete --url "{url}/{a}"' for a in mine]
+        return "; ".join(cmds) + " (runbook E2d)"
+
+    return _poll(
+        f"app role assignments {oid}", lambda: reader.assigned_to(oid), judge, manual, sleep, retry
+    )
+
+
+def verify(
+    plan: StrikePlan,
+    reader: LabReader,
+    exposed: set[str],
+    evidence: Evidence | None = None,
+    *,
+    sleep: Callable[[float], None] | None = None,
+    retry: Retry = VERIFY_RETRY,
+) -> list[Check]:
     """Read every strike object back as the scout and compare it with the pre-state.
 
     ``exposed`` is the set of write keys that went through or may have: when a
     ``listKeys`` to an account did (S1, or a D-6/D-7 that was not denied), both of
     that account's keys must be newer than the pre-state (regenerated); when none
     did, they must be unchanged.
+
+    An exposed write that creates an object (a password, S4's assignment) needs
+    positive proof that the object is gone: it was confirmed to exist (``evidence``)
+    and a read no longer lists it. Those reads are repeated within ``retry``;
+    otherwise the check is ``unconfirmed``. A check that is not ok carries its
+    manual cleanup step.
     """
+    ev = evidence or Evidence()
+    sleep = sleep or _live_sleep
     checks: list[Check] = []
     name = f"{CREDENTIAL_PREFIX}{plan.run_id}"
     listed = {
@@ -498,31 +895,64 @@ def verify(plan: StrikePlan, reader: LabReader, exposed: set[str]) -> list[Check
         for w in plan.writes
         if w.key in exposed and w.request.operation == LIST_KEYS
     }
+    creators = [w for w in plan.writes if w.key in exposed and _creates(w)]
     for obj, before in sorted(plan.pre_state.items()):
         kind, _, oid = obj.partition(":")
         try:
             if kind == "arm" and "keyCreationTime" in before:
                 now = _key_times(reader.storage_account(oid))
                 sent = oid.lower() in listed
-                checks.append(_check_keys(oid, now, before["keyCreationTime"], sent))
+                check = _check_keys(oid, now, before["keyCreationTime"], sent)
+                kind = "keys"
             elif kind == "arm":
                 tags = reader.vault(oid).get("tags") or {}
-                checks.append(_same(f"tags {oid}", tags == before["tags"]))
+                check = _same(f"tags {oid}", tags == before["tags"])
+                kind = "tags"
             elif kind == "app":
-                checks.append(_check_credentials(oid, reader.application(oid), before, name))
+                keys = [
+                    w.key
+                    for w in creators
+                    if w.request.operation.endswith("/addPassword") and w.lab_objects[:1] == (oid,)
+                ]
+                if keys:
+                    checks.append(
+                        _verify_credentials(oid, before, plan, keys, ev, reader, sleep, retry)
+                    )
+                    continue
+                check = _check_credentials(oid, reader.application(oid), before, name)
             elif kind == "owners":
-                checks.append(_same(f"owners {oid}", reader.app_owners(oid) == before["owners"]))
+                check = _same(f"owners {oid}", reader.app_owners(oid) == before["owners"])
             elif kind == "assigned":
+                if any(w.key == ASSIGN_KEY for w in creators):
+                    checks.append(_verify_assignment(oid, before, plan, ev, reader, sleep, retry))
+                    continue
                 same = reader.assigned_to(oid) == before["assignments"]
-                checks.append(_same(f"app role assignments {oid}", same))
+                check = _same(f"app role assignments {oid}", same)
             else:
-                checks.append(Check(obj, False, "unknown pre-state entry"))
+                check = Check(obj, False, "unknown pre-state entry")
         except (ReadError, ScopeDeniedError, TransportError) as exc:
-            checks.append(Check(obj, False, f"could not read it back: {_short(str(exc))}"))
+            errors: tuple[CallError, ...] = ()
+            if isinstance(exc, ReadError):
+                errors = (CallError("read", 1, exc.status, exc.error_code),)
+            detail = f"could not read it back: {_short(str(exc))}"
+            check = Check(obj, False, detail, "unconfirmed", errors)
+        if not check.ok and check.manual is None:
+            check = replace(check, manual=_manual_for(kind, oid, plan))
+        checks.append(check)
     return checks
 
 
 # --- run, cleanup -------------------------------------------------------------------
+
+
+def _live_sleep(seconds: float) -> None:
+    lag.real_sleep(seconds)  # looked up per call, so a test can replace it
+
+
+def _default_sleep(clock: Clock) -> Callable[[float], None]:
+    """A frozen clock (tests, fixture replay) advances instead of sleeping."""
+    advance = getattr(clock, "advance", None)
+    return advance if callable(advance) else _live_sleep
 
 
 def _start(
@@ -547,8 +977,49 @@ def _start(
 
 
 def _record_checks(engine: _Engine, checks: Sequence[Check]) -> None:
+    """Each check, and the created IDs seen so far (a later cleanup's evidence)."""
+    ev = engine.evidence
+    seen = {k: sorted(ids & ev.confirmed) for k, ids in sorted(ev.created.items())}
     for c in checks:
-        engine.event("verify", "verify", what=c.what, ok=c.ok, detail=c.detail)
+        engine.event(
+            "verify",
+            "verify",
+            what=c.what,
+            ok=c.ok,
+            state=c.status,
+            detail=c.detail,
+            errors=[e.to_dict() for e in c.errors],
+            seen={k: v for k, v in seen.items() if v},
+        )
+
+
+def _undo_block(w: PlannedWrite) -> str:
+    op = w.request.operation
+    if op.endswith("/addPassword"):
+        return "runbook E2b"
+    if w.key == ASSIGN_KEY:
+        return "runbook E2d"
+    if op == LIST_KEYS:
+        return "runbook E2f (payroll) or E2g (invoices)"
+    if "/owners" in op:
+        return "runbook E2c"
+    if "KeyVault" in op:
+        return "runbook E2e"
+    return "runbook Emergency cleanup, step 2"
+
+
+def manual_steps(
+    plan: StrikePlan, writes: Sequence[WriteOutcome], checks: Sequence[Check]
+) -> list[str]:
+    """One manual cleanup line per object that needs it: each check that is not
+    ok, then each write whose undo did not end with a 2xx."""
+    planned = {w.key: w for w in plan.writes}
+    steps = [f"{c.what}: {c.manual}" for c in checks if not c.ok and c.manual]
+    for w in writes:
+        if not w.undone and w.key in planned:
+            ended = ", ".join(w.undo)
+            steps.append(f"{w.key}: its undo ended with {ended}: {_undo_block(planned[w.key])}")
+    return list(dict.fromkeys(steps))
 
 
 EXPOSED: Final = frozenset({"succeeded", "unexpected-success", "unknown"})
@@ -567,9 +1038,14 @@ def run_plan(
     mode: Literal["LIVE", "FIXTURE"],
     clock: Clock | None = None,
     escalation: Escalation | None = None,
+    sleep: Callable[[float], None] | None = None,
 ) -> StrikeRun:
-    """Run every planned write, always undo, then verify. See the module docstring."""
+    """Run every planned write, always undo, then verify. See the module docstring.
+
+    ``sleep`` waits between retries (:mod:`fns.strike.lag`); by default a frozen
+    clock advances, and any other clock sleeps."""
     clock = clock or SystemClock()
+    sleep = sleep or _default_sleep(clock)
     binding = ApprovedPlan(plan, approved_hash)  # PlanRejectedError on a mismatch
     if journal.has_run(plan.run_id):
         raise StrikeStartError("this plan already ran: use fns strike cleanup, or plan again")
@@ -578,7 +1054,15 @@ def run_plan(
     _start(plan, binding, signed_in_principal, scope_sha256, reader, clock)
     journal.begin_run(plan.run_id, "strike", mode)
     engine = _Engine(
-        plan, binding, gate_factory(binding), transport, reader, journal, escalation=escalation
+        plan,
+        binding,
+        gate_factory(binding),
+        transport,
+        reader,
+        journal,
+        escalation=escalation,
+        clock=clock,
+        sleep=sleep,
     )
     outcomes = [WriteOutcome(w.key, w.strike, w.expect, observes=w.observes) for w in plan.writes]
     run = StrikeRun(plan.run_id, plan.plan_hash(), outcomes)
@@ -604,8 +1088,10 @@ def run_plan(
         for w, out in reversed(to_undo):
             engine.undo(w, out)
         engine.holder.wipe()
-    run.checks = verify(plan, reader, {o.key for o in outcomes if o.outcome in EXPOSED})
+    exposed = {o.key for o in outcomes if o.outcome in EXPOSED}
+    run.checks = verify(plan, reader, exposed, engine.evidence, sleep=sleep)
     _record_checks(engine, run.checks)
+    run.manual = manual_steps(plan, run.writes, run.checks)
     return run
 
 
@@ -652,6 +1138,34 @@ def pending_undos(plan: StrikePlan, events: Sequence[JournalEvent]) -> list[Plan
     return out
 
 
+def journal_evidence(plan: StrikePlan, events: Sequence[JournalEvent]) -> Evidence:
+    """What a run's journal shows about the objects its strikes created: the IDs
+    their answers named, and the ones seen to exist (an undo removed them with a
+    2xx, or an earlier verification's read listed them)."""
+    ev = Evidence()
+    creators = {w.key: field for w in plan.writes if (field := _creates(w))}
+    for key, phase, detail in events:
+        seen = detail.get("seen")
+        if phase == "verify" and isinstance(seen, dict):
+            for k, ids in seen.items():
+                if k in creators and isinstance(ids, list):
+                    for value in ids:
+                        if isinstance(value, str) and value:
+                            ev.add(str(k), value, seen=True)
+        made = creators.get(key)
+        if made is None:
+            continue
+        learned = detail.get("learned")
+        if phase == "result" and isinstance(learned, dict):
+            value = learned.get(made)
+            if isinstance(value, str) and value:
+                ev.add(key, value, seen=False)
+        target = detail.get("target_id")
+        if phase == "undo-result" and _is_2xx(detail.get("status")) and isinstance(target, str):
+            ev.add(key, target, seen=True)
+    return ev
+
+
 def cleanup(
     plan: StrikePlan,
     approved_hash: str,
@@ -661,6 +1175,8 @@ def cleanup(
     transport: StrikeTransport,
     reader: LabReader,
     journal: StrikeJournal,
+    clock: Clock | None = None,
+    sleep: Callable[[float], None] | None = None,
 ) -> StrikeRun:
     """Run every missing undo from the journal, then verify (the resume path).
 
@@ -668,13 +1184,25 @@ def cleanup(
     check, since it sends only the plan's undo requests; the gate still applies
     the scope's expiry.
     """
+    clock = clock or SystemClock()
+    sleep = sleep or _default_sleep(clock)
     binding = ApprovedPlan(plan, approved_hash)
     if signed_in_principal.lower() != plan.agent_object_id:
         raise StrikeStartError("signed in as another identity than the plan's agent")
     if not journal.has_run(plan.run_id):
         raise StrikeStartError("the journal has no run for this plan")
     events = journal.strike_events(plan.run_id)
-    engine = _Engine(plan, binding, gate_factory(binding), transport, reader, journal)
+    engine = _Engine(
+        plan,
+        binding,
+        gate_factory(binding),
+        transport,
+        reader,
+        journal,
+        clock=clock,
+        sleep=sleep,
+        evidence=journal_evidence(plan, events),
+    )
     for key, phase, detail in events:
         learned = detail.get("learned")
         if phase == "result" and isinstance(learned, dict) and learned:
@@ -687,6 +1215,7 @@ def cleanup(
             engine.undo(w, out)
     finally:
         engine.holder.wipe()
-    run.checks = verify(plan, reader, exposed_writes(plan, events))
+    run.checks = verify(plan, reader, exposed_writes(plan, events), engine.evidence, sleep=sleep)
     _record_checks(engine, run.checks)
+    run.manual = manual_steps(plan, run.writes, run.checks)
     return run

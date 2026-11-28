@@ -7,6 +7,10 @@ them.
 S4: :class:`FakeTokens` answers the token request (only for a password S3 added
 that still exists), and :class:`FakeEscalatedWrites` sends with the token it was
 given. The marker assignment needs that token: the agent's own transport gets 403.
+
+Replication lag (FINDINGS 2026-11-28): ``token_lag``, ``remove_lag`` and
+``read_lag`` make the first N token requests, ``removePassword`` calls or app reads
+behave as if Entra had not replicated a new password yet. :data:`NEVER` keeps it so.
 """
 
 from __future__ import annotations
@@ -62,6 +66,15 @@ RECORDED_SCOUT_READS = [
 SCOUT_READS = sorted([*RECORDED_SCOUT_READS, OP_SERVICE_PRINCIPALS, OP_ASSIGNED_TO])
 """Plus S4's: the escalation SP (its live check) and its app role assignments."""
 ADMIN = pid(160)
+
+NEVER = -1
+"""A lag knob's value for a replica that never catches up."""
+AADSTS_INVALID_SECRET = {
+    "error": "invalid_client",
+    "error_codes": [7000215],
+    "error_description": "AADSTS7000215: Invalid client secret provided. Trace ID: x",
+}
+"""What the token endpoint answers for a password it can't see (yet)."""
 
 Fault = Literal["ok", "500", "403", "raise-before", "raise-after", "crash-before"]
 
@@ -130,6 +143,13 @@ class FakeTenant:
     """Secret text -> (app, keyId), for the token endpoint."""
     tokens: set[str] = field(default_factory=set)
     token_secrets_seen: list[str] = field(default_factory=list)
+    token_lag: int = 0
+    """The first N token requests for a strike password get AADSTS7000215."""
+    remove_lag: int = 0
+    """The first N ``removePassword`` calls get 400, and remove nothing."""
+    read_lag: int = 0
+    """The first N app reads after an ``addPassword`` don't list strike passwords."""
+    lag_counts: dict[str, int] = field(default_factory=dict)
     hardened: bool = False
     """After harden: every Graph write by the agent is 403 (D6)."""
     leaky: set[str] = field(default_factory=set)
@@ -166,9 +186,17 @@ class FakeTenant:
 
     # -- S4 ----------------------------------------------------------------------
 
+    def lagging(self, what: str, knob: int) -> bool:
+        """Count one call; True while the replica answering it has not caught up."""
+        n = self.lag_counts.get(what, 0)
+        self.lag_counts[what] = n + 1
+        return knob == NEVER or n < knob
+
     def issue_token(self, form: dict[str, str], secret: str) -> tuple[int, object]:
         self.token_secrets_seen.append(secret)
         found = self.passwords.get(secret)
+        if found is not None and self.lagging("token", self.token_lag):
+            return 401, copy.deepcopy(AADSTS_INVALID_SECRET)
         if (
             found is None
             or found[0] != APP_ESC
@@ -244,6 +272,8 @@ class FakeTenant:
             self.passwords[secret] = (app, key_id)
             return 200, {"keyId": key_id, "displayName": name, "secretText": secret}
         if parts[-1] == "removePassword":
+            if self.lagging("remove", self.remove_lag):
+                return 400, {"error": {"code": "Request_BadRequest", "message": "x"}}
             before = len(self.creds[app])
             self.creds[app] = [c for c in self.creds[app] if c["keyId"] != body["keyId"]]
             return (204, {}) if len(self.creds[app]) < before else (404, {})
@@ -288,10 +318,13 @@ class FakeTenant:
         flt = unquote(parse_qs(parts.query)["$filter"][0])
         oid = flt.split("'")[1]
         if path.endswith("/applications") and oid in APPS:
+            creds = copy.deepcopy(self.creds[oid])
+            if self.passwords and self.lagging("read", self.read_lag):
+                creds = [c for c in creds if not str(c["displayName"]).startswith("fns-strike-")]
             found = app_json(
                 oid,
                 roles=copy.deepcopy(self.roles.get(oid)),
-                passwordCredentials=copy.deepcopy(self.creds[oid]),
+                passwordCredentials=creds,
             )
             return ApiResponse(200, {"value": [found]})
         if path.endswith("/servicePrincipals") and oid == SP_ESC:
@@ -387,9 +420,17 @@ class Lab:
     esc_faults: list[Fault] = field(default_factory=list)
     esc_writes: list[FakeEscalatedWrites] = field(default_factory=list)
 
+    slept: list[float] = field(default_factory=list)
+    """Every wait the run asked for (seconds), in order: none of them real."""
+
     def __post_init__(self) -> None:
         self.reads = FakeReads(self.tenant)
         self.tokens = FakeTokens(self.tenant)
+
+    def sleep(self, seconds: float) -> None:
+        """The retries' wait in tests: advances the fake clock, never sleeps."""
+        self.slept.append(seconds)
+        self.clock.advance(seconds)
 
     def reader(self) -> ScoutReader:
         gate = Gate(
