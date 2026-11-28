@@ -1,5 +1,24 @@
 # Status
 
+## Owner decisions follow-up (2026-11-28)
+
+Daniel's review of the coverage build session. Same hard rules: no Azure,
+Graph or tenant call, no `az`, Terraform only as `poe lab-check`, fixtures and
+mocked transports only; one PR per item with the four required checks green.
+
+| # | Item | State | PR |
+| --- | --- | --- | --- |
+| 1 | DECISIONS: the 8 pending-review rows approved; CA deferred (design only); replay journal left as is | done | this PR |
+| 2 | Lab scope lists the three new optional reads; M4 preflight, runbook and tests; LV mapping in the backlog | next | |
+| 3 | Prepare v0.2.0 (CHANGELOG, version, `poe release-check`); tag commands and the pin follow-up here | queued | |
+
+**Item 1.** Every 2026-11-28 "Pending review" row reads "Approved 2026-11-28";
+four decision rows follow them. `docs/proposals/conditional-access.md` is
+"design only, deferred"; LV-11 to LV-13 are deferred with it. The docstrings
+that said "pending review" say "approved".
+
+**To resume (`continue`):** take the first row that is not done.
+
 ## Summary: coverage build session (2026-11-28) — done
 
 All eight queue items are merged; the queue is empty. Nothing called Azure,
@@ -27,7 +46,7 @@ unchanged.** Every committed fixture's contain report is byte-identical to
 before the session. No new Graph or ARM permission; the lab scope is
 unchanged.
 
-**Pending review (8 DECISIONS rows dated 2026-11-28):** credential metadata;
+**Approved 2026-11-28 (the 8 DECISIONS rows, owner review):** credential metadata;
 federated credentials, rule and front doors; transitive memberships and rule;
 CA stays not collected (options A/B/C, recommends C); scenario gallery from
 specs; the action's `fixture` input; performance changes (and the journal

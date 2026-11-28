@@ -1,4 +1,4 @@
-"""Federated identity credentials in the reach model (queue item 2, pending review).
+"""Federated identity credentials in the reach model (queue item 2, approved 2026-11-28).
 
 - A credential that trusts a managed identity of this tenant is reach: whoever
   controls the managed identity signs in as the application (closure rule).

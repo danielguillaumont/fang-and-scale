@@ -171,7 +171,7 @@ cannot import adapters, credentials, the journal, strike or harden.
 | Signing | The live run is signed with the offline test key, labelled `TEST`. In CI, `prove-sign` signs the lab-run-3 replay with Sigstore keyless signing: **production** (public Rekor log) on every push to `main`, staging on pull requests. It signs a FIXTURE replay, not a live run. See [Verify a signed result](../README.md#verify-a-signed-result). |
 | Harden, mutate | Model only, on the recorded snapshot and `lab/*.tf`. Nothing applied. `fns mutate --harden` on the live M2 snapshot scored 6/8, with the two accepted app-owner survivors. |
 | Credential metadata, federated credentials, transitive group memberships (2026-11-28) | **Fixture only.** Optional scout reads that no committed scope lists yet, so every recorded run and digest is unchanged. Mocked transports, the [scenario gallery](scenarios/README.md) and property tests; the live checks are in `docs/runbooks/live-validation-backlog.md` (LV-1 to LV-10). |
-| Conditional access | Not collected. Design only, pending review: [proposal](proposals/conditional-access.md). |
+| Conditional access | Not collected. Design only, deferred (it needs `Policy.Read.All`): [proposal](proposals/conditional-access.md). |
 | Scale | A synthetic 10,000-SP FIXTURE tenant ([PERFORMANCE](PERFORMANCE.md)); no large real tenant has been scouted. |
 | Record mode | Hand-written sample logs. |
 | Detections | Structural lint only; never deployed. |

@@ -1,4 +1,4 @@
-"""Federated identity credentials collector (queue item 2, pending review)."""
+"""Federated identity credentials collector (queue item 2, approved 2026-11-28)."""
 
 from __future__ import annotations
 

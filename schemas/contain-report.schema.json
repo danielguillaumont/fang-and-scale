@@ -208,7 +208,7 @@
     },
     "FrontDoor": {
       "additionalProperties": false,
-      "description": "An outside party that can sign in as an identity in this blast radius.\n\nFrom a federated identity credential (queue item 2, pending review). It adds no\nreach for the compromised identity and changes no verdict: it says who else can\nstart from this identity. Modeled from the credential's issuer and subject\nonly, not validated live.",
+      "description": "An outside party that can sign in as an identity in this blast radius.\n\nFrom a federated identity credential (queue item 2, approved 2026-11-28). It adds no\nreach for the compromised identity and changes no verdict: it says who else can\nstart from this identity. Modeled from the credential's issuer and subject\nonly, not validated live.",
       "properties": {
         "application": {
           "description": "Object ID of the application that holds the credential.",

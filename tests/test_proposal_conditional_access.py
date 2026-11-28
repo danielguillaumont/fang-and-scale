@@ -1,7 +1,7 @@
-"""docs/proposals/conditional-access.md is design only (2026-11-28, pending review).
+"""docs/proposals/conditional-access.md is design only, deferred (decided 2026-11-28).
 
-Until Daniel picks an option, the code is option A: the surface stays not
-collected, no collector reads policies and the lab grants no Policy.Read.All.
+The code stays option A: the surface stays not collected, no collector reads
+policies and the lab grants no Policy.Read.All (it would be a new permission).
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ PROPOSAL = (ROOT / "docs" / "proposals" / "conditional-access.md").read_text(enc
 
 
 def test_the_proposal_says_design_only_and_cites_learn() -> None:
-    assert "**Status: design only, pending review (2026-11-28).**" in PROPOSAL
+    assert "**Status: design only, deferred (decided 2026-11-28).**" in PROPOSAL
     assert (
         "https://learn.microsoft.com/en-us/entra/identity/conditional-access/workload-identity"
         in PROPOSAL

@@ -63,7 +63,7 @@ class ReachPath(FnsModel):
 class FrontDoor(FnsModel):
     """An outside party that can sign in as an identity in this blast radius.
 
-    From a federated identity credential (queue item 2, pending review). It adds no
+    From a federated identity credential (queue item 2, approved 2026-11-28). It adds no
     reach for the compromised identity and changes no verdict: it says who else can
     start from this identity. Modeled from the credential's issuer and subject
     only, not validated live.

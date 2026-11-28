@@ -40,7 +40,8 @@ version may change file formats; each change is listed here.
     no verdict change (#97);
   - transitive group memberships with `isAssignableToRole`, and the
     `group-membership-write` rule (#98).
-- `docs/proposals/conditional-access.md`: design only, pending review (#99).
+- `docs/proposals/conditional-access.md`: design only; deferred, since reading
+  policies needs `Policy.Read.All` (#99).
 - `docs/scenarios/`: five FIXTURE tenants with golden tests (#100).
 - Scale test (#102): `scripts/scale_test.py` and the opt-in `poe scale` run a
   synthetic 10,000-SP FIXTURE tenant (51,350 edges) through scout replay and

@@ -1,4 +1,4 @@
-"""Key/password credential metadata (queue item 1, 2026-11-28, pending review).
+"""Key/password credential metadata (queue item 1, 2026-11-28, approved).
 
 Optional per-object reads: a scope that does not list them collects exactly what
 it did before, and no value (key, thumbprint, hint, secretText) ever reaches the
