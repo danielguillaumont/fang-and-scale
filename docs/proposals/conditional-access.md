@@ -1,10 +1,10 @@
 # Proposal: reading Conditional Access for workload identities
 
-**Status: design only, pending review (2026-11-28).** Nothing here is built.
-It needs a Graph permission the scout does not have (`Policy.Read.All`), and
-the session that wrote it had a hard rule against new permissions. The surface
-`conditional-access` stays **not collected** in every snapshot until Daniel
-decides.
+**Status: design only, deferred (decided 2026-11-28).** Nothing here is built.
+Daniel's review kept the code at option A and deferred the rest: reading
+policies needs a Graph permission the scout does not have (`Policy.Read.All`).
+The surface `conditional-access` stays **not collected** in every snapshot
+until this proposal is picked up again.
 
 All platform statements below are from Microsoft Learn, read 2026-11-28, and
 are **not yet validated live** (backlog rows LV-11 to LV-13).

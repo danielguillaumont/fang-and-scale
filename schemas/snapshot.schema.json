@@ -350,7 +350,7 @@
     },
     "FederatedCredential": {
       "additionalProperties": false,
-      "description": "A federated identity credential on an application (queue item 2, pending review).\n\nWhoever presents a token from ``issuer`` whose ``sub`` equals ``subject`` (exact,\ncase-sensitive, no wildcards) for one of ``audiences`` signs in as the\napplication's service principal. ``subject`` is None when the credential uses\na claims-matching expression (flexible FIC, preview), which Graph v1.0 does not\nreturn. ``description`` is free text and not kept.",
+      "description": "A federated identity credential on an application (queue item 2, approved 2026-11-28).\n\nWhoever presents a token from ``issuer`` whose ``sub`` equals ``subject`` (exact,\ncase-sensitive, no wildcards) for one of ``audiences`` signs in as the\napplication's service principal. ``subject`` is None when the credential uses\na claims-matching expression (flexible FIC, preview), which Graph v1.0 does not\nreturn. ``description`` is free text and not kept.",
       "properties": {
         "audiences": {
           "default": [],

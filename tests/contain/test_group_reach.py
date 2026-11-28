@@ -1,4 +1,4 @@
-"""Group-derived reach (queue item 3, pending review).
+"""Group-derived reach (queue item 3, approved 2026-11-28).
 
 - Nested groups: a grant on a group applies to its nested members ("Role
   assignments are transitive for groups", Azure RBAC overview).

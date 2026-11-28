@@ -326,7 +326,7 @@ class Credential(FnsModel):
 
 
 class FederatedCredential(FnsModel):
-    """A federated identity credential on an application (queue item 2, pending review).
+    """A federated identity credential on an application (queue item 2, approved 2026-11-28).
 
     Whoever presents a token from ``issuer`` whose ``sub`` equals ``subject`` (exact,
     case-sensitive, no wildcards) for one of ``audiences`` signs in as the

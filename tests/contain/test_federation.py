@@ -1,4 +1,4 @@
-"""Who can satisfy a federated identity credential (queue item 2, pending review)."""
+"""Who can satisfy a federated identity credential (queue item 2, approved 2026-11-28)."""
 
 from __future__ import annotations
 

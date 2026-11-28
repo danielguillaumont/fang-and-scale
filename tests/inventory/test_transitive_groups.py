@@ -1,4 +1,4 @@
-"""Transitive group memberships (queue item 3, pending review)."""
+"""Transitive group memberships (queue item 3, approved 2026-11-28)."""
 
 from __future__ import annotations
 

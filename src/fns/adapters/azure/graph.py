@@ -43,7 +43,7 @@ PIM_OPERATIONS: Final = (OP_DIR_ROLE_ELIGIBILITY, OP_SUBSCRIBED_SKUS)
 OP_APPLICATION: Final = "graph:GET /applications/{id}"
 OP_SERVICE_PRINCIPAL: Final = "graph:GET /servicePrincipals/{id}"
 CREDENTIAL_OPERATIONS: Final = (OP_APPLICATION, OP_SERVICE_PRINCIPAL)
-"""Per-object reads for key and password credential metadata (2026-11-28, pending review).
+"""Per-object reads for key and password credential metadata (2026-11-28, approved).
 
 Optional, like PIM: the collector runs only for the ones a scope lists, so scopes
 and recordings made before they existed replay unchanged. Application.Read.All
@@ -68,7 +68,7 @@ CREDENTIAL_PASSWORD_FIELDS: Final = ("keyId", "displayName", "startDateTime", "e
 
 OP_APP_FICS: Final = "graph:GET /applications/{id}/federatedIdentityCredentials"
 FIC_OPERATIONS: Final = (OP_APP_FICS,)
-"""Federated identity credentials of applications (2026-11-28, pending review).
+"""Federated identity credentials of applications (2026-11-28, approved).
 
 Optional like :data:`CREDENTIAL_OPERATIONS`. Application.Read.All is the
 least-privileged application permission (Microsoft Learn, "List
@@ -82,7 +82,7 @@ OP_SP_TRANSITIVE_GROUPS: Final = (
 )
 MEMBERSHIP_OPERATIONS: Final = (OP_SP_TRANSITIVE_GROUPS,)
 """Every group an in-scope service principal is in, nested ones included, with
-``isAssignableToRole`` (2026-11-28, pending review).
+``isAssignableToRole`` (2026-11-28, approved).
 
 Optional like :data:`CREDENTIAL_OPERATIONS`. Application.Read.All is the
 least-privileged application permission, and the listing "will include all groups
