@@ -158,7 +158,7 @@ def test_the_tag_is_passed_through_the_environment_not_inline() -> None:
 
 
 def test_the_installed_version_is_the_package_version() -> None:
-    assert __version__ == VERSION == "0.1.0"
+    assert __version__ == VERSION == "0.2.0"
     result = runner.invoke(app, ["--version"])
     assert result.exit_code == 0 and f"fns {VERSION}" in result.output
 
@@ -168,7 +168,7 @@ def test_version_changelog_and_lock_agree() -> None:
 
 
 def test_the_release_is_dated_and_ready_to_tag() -> None:
-    # The date went in right before the tag (2026-11-27); the tag itself is Daniel's.
+    # The date goes in right before the tag (0.2.0: 2026-11-28); the tag is Daniel's.
     assert re.search(rf"^## \[{re.escape(VERSION)}\] - \d{{4}}-\d{{2}}-\d{{2}}$", CHANGELOG, re.M)
     assert release_check.problems(f"v{VERSION}") == []
     assert any("does not match" in p for p in release_check.problems("v9.9.9"))
@@ -194,29 +194,51 @@ def test_tagging_needs_the_release_date_first(
     assert release_check.problems(None) == []  # the no-tag check still passes undated
 
 
+def _section(version: str) -> str:
+    start = CHANGELOG.index(f"## [{version}]")
+    nxt = CHANGELOG.find("\n## [", start + 1)
+    return CHANGELOG[start : nxt if nxt != -1 else len(CHANGELOG)]
+
+
 def test_the_changelog_says_what_did_not_run_live() -> None:
-    section = CHANGELOG[CHANGELOG.index(f"## [{VERSION}]") :]
-    assert "### Not in 0.1.0" in section
-    for needed in ("have not run live", "S4", "`harden --apply` is not built", "Not published"):
-        assert needed in section, needed
+    for version in (VERSION, "0.1.0"):
+        section = _section(version)
+        assert f"### Not in {version}" in section, version
+        for needed in ("have not run live", "S4", "`harden --apply` is not built", "Not published"):
+            assert needed in section, (version, needed)
+    for needed in ("live-validation-backlog.md", "Conditional access is not collected"):
+        assert needed in _section(VERSION), needed
     for attribution in ("Co-Authored-By", "Generated with", "Claude", "AI-generated"):
         assert attribution not in CHANGELOG
 
 
 LAST_PR_IN_0_1_0 = 86
 """v0.1.0 was tagged on #86's merge commit (2026-11-27)."""
+LAST_PR_IN_0_2_0 = 107
+"""#107 prepared v0.2.0 (2026-11-28); the tag goes on its merge commit on ``main``."""
+
+
+def _entries(section: str) -> list[str]:
+    return [e for e in re.split(r"\n(?=- )", section) if e.startswith("- ")]
+
+
+def _prs(entry: str) -> list[int]:
+    return [int(n) for n in re.findall(r"#(\d+)", entry)]
 
 
 def test_everything_built_is_in_the_release_the_tag_ships() -> None:
-    """Approved 2026-11-27: the tag went on ``main``, so everything up to #86 was folded
-    into 0.1.0, and "Unreleased" holds only what merged after the tag."""
+    """Approved 2026-11-27 (0.1.0) and decided 2026-11-28 (0.2.0): the tag goes on
+    ``main``, so a release folds in every PR since the one before it, and
+    "Unreleased" holds only what merged after the newest tag."""
     unreleased = CHANGELOG[CHANGELOG.index("## [Unreleased]") : CHANGELOG.index(f"## [{VERSION}]")]
-    entries = [e for e in re.split(r"\n(?=- )", unreleased) if e.startswith("- ")]
-    assert entries, "the first post-release entry is #87"
+    for entry in _entries(unreleased):
+        assert min(_prs(entry), default=0) > LAST_PR_IN_0_2_0, entry
+    entries = _entries(_section(VERSION).split("### Not in")[0])
+    assert entries, "0.2.0's first entry is #87"
     for entry in entries:
-        prs = [int(n) for n in re.findall(r"#(\d+)", entry)]
-        assert prs and min(prs) > LAST_PR_IN_0_1_0, entry
-    section = CHANGELOG[CHANGELOG.index(f"## [{VERSION}]") :]
+        prs = _prs(entry)
+        assert prs and min(prs) > LAST_PR_IN_0_1_0 and max(prs) <= LAST_PR_IN_0_2_0, entry
+    section = _section("0.1.0")
     for needed in ("option B", "D-6 and D-7", "accepted_inconclusive", "in its own job"):
         assert needed in section, needed
 
