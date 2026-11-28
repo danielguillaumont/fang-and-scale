@@ -6,7 +6,7 @@ Sanitized API responses recorded from the lab with `fns scout --record` (Phase B
 - The real-to-placeholder mapping (`_idmap.json`) is gitignored and never committed.
 - Anything replayed from here is labelled `FIXTURE`.
 
-Four sets are recorded from the live lab:
+Five sets are recorded from the live lab:
 
 - `lab-run-1`: the M1 run (scout as the lab admin, then as `sp-fns-scout`).
 - `lab-run-2`: the M2 run (2026-11-26), signed in as `sp-fns-scout`, with the
@@ -24,6 +24,13 @@ Four sets are recorded from the live lab:
   collectors (credential metadata, federated credentials, group memberships).
   It has no `contract.fns.yaml` or `probes.json`. Committed after the
   no-real-IDs scan passed on it; its `_idmap.json` stays local (gitignored).
+- `lab-run-5`: the M4 session D recording after harden (2026-11-28). The scout's
+  snapshot from D4a (`sp-fns-scout`, 0 critical reachable), and `probes.json`
+  from D7's live `prove` as `sp-billing-agent`, re-run with `--scout-config`: 12
+  sanitized results, `secrets/get` observed denied. It has no
+  `contract.fns.yaml`: the recorded contract came from `fns record` and stays
+  local. Committed after the no-real-IDs scan passed; its `_idmap.json` stays
+  local (gitignored). No test replays it yet.
 
 The `probes.json` in `lab-run-1` and `lab-run-2` holds **hand-written** probe
 results, made for the M3 offline demo before any probe ran live. A replay digest
