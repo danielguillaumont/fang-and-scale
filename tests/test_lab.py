@@ -188,6 +188,16 @@ def test_prove_scope_matches_what_the_probes_send() -> None:
     }
 
 
+def test_the_scout_may_send_the_secrets_get_preflight() -> None:
+    """Amended V6 (2026-11-28): ``prove --scout-config`` sends the metadata read as the
+    scout, under ``scout``. It is the only scout operation beyond the collectors'."""
+    manifest = parse_scope(_render(_scope_tf_operations()), now=NOW)
+    scout = set(manifest.allowed_operations["scout"])
+    assert scout == {*_scope_tf_operations(), METADATA_READ}
+    assert METADATA_READ not in _scope_tf_operations()  # not a collector read
+    assert parse_operation(METADATA_READ).is_read
+
+
 def test_the_probed_secret_is_tagged_synthetic() -> None:
     """V6: the probe reads the secret only if its metadata says it is synthetic."""
     text = (LAB / "resources.tf").read_text(encoding="utf-8")

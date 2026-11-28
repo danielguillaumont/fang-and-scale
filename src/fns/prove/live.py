@@ -12,6 +12,14 @@ Order matters for safety (M3 P5, ``docs/milestones/M3-live-plan.md``):
    and action asked for two findings) are sent once;
 4. hand the run to the verifier in its own process.
 
+With ``scout_config`` (``--scout-config``), the ``secrets/get`` probe's V6
+metadata pre-flight is sent as the read-only scout instead, through a second gate
+under the verb ``scout`` (DECISIONS 2026-11-28, pending review, amending V6). The
+scout must be signed in to the scope's tenant, must not be a test identity and
+must not be the prober, and the scope must list the metadata read for ``scout``;
+all of it is checked before the first API call. Every probe, and the ``GET``
+itself, is still the prober's.
+
 With ``--record`` the observations are also written, sanitized, as ``probes.json``
 next to the scout recording of the same run.
 """
@@ -33,14 +41,21 @@ from fns.fixtures.wellknown import WELL_KNOWN_GUIDS
 from fns.journal.sqlite import SqliteJournal
 from fns.models.assertions import AssertionSet, ProbeObservation, ProbeSpec
 from fns.models.contract import Contract
+from fns.models.operations import parse_operation
 from fns.models.scope import ScopeManifest, load_scope
 from fns.models.snapshot import Snapshot
 from fns.probes.base import Probe, ProbeUnavailableError, observation
-from fns.probes.data_read import DataReadProbe, DataTransport, RoutedProbe
+from fns.probes.data_read import (
+    METADATA_READ,
+    DataReadProbe,
+    DataTransport,
+    Preflight,
+    RoutedProbe,
+)
 from fns.probes.mock import RECORDED_PREFIX, RESULTS_FILE, MockResult, MockResults
 from fns.probes.permissions import ArmPermissionsProbe
 from fns.prove.run import ProveResult, Signer, prove
-from fns.scope.credentials import PinnedTokens, SignedInIdentity, TokenProvider
+from fns.scope.credentials import ConfigDirSource, PinnedTokens, SignedInIdentity, TokenProvider
 from fns.scope.gate import Clock, Gate, SystemClock
 
 MAX_ERROR_DETAIL: Final = 200
@@ -61,6 +76,8 @@ class LiveProve:
     recorded: Path | None
     omitted: tuple[str, ...]
     """Observations not written to the recording (not allowed/denied, or conflicting)."""
+    preflight_by: SignedInIdentity | None = None
+    """The scout that sent the V6 pre-flight, or None: the prober sent it."""
 
 
 def check_prober(manifest: ScopeManifest, who: SignedInIdentity) -> None:
@@ -73,6 +90,23 @@ def check_prober(manifest: ScopeManifest, who: SignedInIdentity) -> None:
         raise ProberNotAllowedError(
             f"the token's appid does not match the app_id of test identity {ident.name}"
         )
+
+
+def check_preflight_scout(
+    manifest: ScopeManifest, scout: SignedInIdentity, prober: SignedInIdentity
+) -> None:
+    """The pre-flight's scout is someone else, and no test identity (as for strikes)."""
+    if scout.object_id == prober.object_id:
+        raise ProberNotAllowedError("the scout and the prober are the same identity")
+    if any(str(i.object_id) == scout.object_id for i in manifest.test_identities):
+        raise ProberNotAllowedError("the scout must not be a test identity")
+
+
+def _scout_lists_the_preflight(manifest: ScopeManifest) -> bool:
+    key = parse_operation(METADATA_READ).key
+    return any(
+        parse_operation(op).key == key for op in manifest.allowed_operations.get("scout", ())
+    )
 
 
 class SharedRequests:
@@ -127,6 +161,8 @@ def run_live_prove(
     arm_transport_factory: Callable[[TokenProvider], Transport] = HttpTransport,
     data_transport_factory: Callable[[TokenProvider], DataTransport] = DataPlaneTransport,
     after_strike: Path | None = None,
+    scout_config: Path | None = None,
+    scout_tokens: PinnedTokens | None = None,
 ) -> LiveProve:
     clock = clock or SystemClock()
     manifest = load_scope(scope_path, now=clock.now())
@@ -136,13 +172,27 @@ def run_live_prove(
         raise LiveProveError("the snapshot's tenant is not the scope's tenant")
     if record is not None:
         _check_record_dir(record)
-    tokens = tokens or PinnedTokens(str(manifest.tenant_id))
+    use_scout = scout_config is not None or scout_tokens is not None
+    if use_scout and not _scout_lists_the_preflight(manifest):
+        raise LiveProveError(
+            f"--scout-config needs {METADATA_READ} under allowed_operations.scout in the scope"
+        )
+    tenant = str(manifest.tenant_id)
+    tokens = tokens or PinnedTokens(tenant)
     signed_in = tokens.signed_in_tenant()  # raises TenantMismatchError before any API call
     who = tokens.signed_in_identity()
     check_prober(manifest, who)
+    scout: SignedInIdentity | None = None
+    if scout_tokens is None and scout_config is not None:
+        scout_tokens = PinnedTokens(tenant, ConfigDirSource(tenant, scout_config))
+    if scout_tokens is not None:
+        scout_tokens.signed_in_tenant()  # TenantMismatchError: not the scope's tenant
+        scout = scout_tokens.signed_in_identity()
+        check_preflight_scout(manifest, scout, who)
 
     arm = arm_transport_factory(tokens)
     data = data_transport_factory(tokens)
+    scout_arm = arm_transport_factory(scout_tokens) if scout_tokens is not None else None
 
     def make_probe(journal: SqliteJournal, run_id: str) -> Probe:
         gate = Gate(
@@ -155,11 +205,23 @@ def run_live_prove(
         )
         common = {"tenant_id": signed_in, "principal_id": who.object_id, "now": clock.now}
         perms = ArmPermissionsProbe(gate=gate, transport=arm, **common)  # type: ignore[arg-type]
+        preflight: Preflight | None = None
+        if scout is not None and scout_arm is not None:
+            scout_gate = Gate(
+                manifest,
+                signed_in_tenant=signed_in,
+                journal=journal,
+                clock=clock,
+                run_id=f"{run_id}-scout",
+                signed_in_principal=scout.object_id,
+            )
+            preflight = Preflight(scout_gate, scout_arm, scout.object_id)
         reads = DataReadProbe(
             gate=gate,
             transport=data,
             arm_transport=arm,
             manifest=manifest,
+            preflight=preflight,
             **common,  # type: ignore[arg-type]
         )
         routed = RoutedProbe({"arm-permissions": perms, "data-read": reads}, mode="LIVE")
@@ -181,7 +243,7 @@ def run_live_prove(
         recorded, omitted = write_recording(
             record, result.assertions, result.probes.observations, clock.now()
         )
-    return LiveProve(result, who, recorded, omitted)
+    return LiveProve(result, who, recorded, omitted, scout)
 
 
 def _check_record_dir(record: Path) -> None:

@@ -15,6 +15,9 @@ allowed_operations:
 %{ for op in operations ~}
     - ${op}
 %{ endfor ~}
+    # fns prove --scout-config: the secrets/get probe's V6 pre-flight as the scout.
+    # Secret metadata only, never a value (DECISIONS 2026-11-28, amending V6).
+    - arm:Microsoft.KeyVault/vaults/secrets/read
 %{ if enable_strikes ~}
 %{ for op in strike_scout_operations ~}
     - ${op}

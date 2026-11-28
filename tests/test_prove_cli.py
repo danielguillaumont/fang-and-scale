@@ -152,6 +152,7 @@ def test_verifier_environment_is_scrubbed(monkeypatch: pytest.MonkeyPatch) -> No
         ([], "exactly one of --probes FILE or --live"),
         (["--live", "--probes", "p.json"], "exactly one of --probes FILE or --live"),
         (["--probes", "p.json", "--record", "x"], "--record needs --live"),
+        (["--probes", "p.json", "--scout-config", "x"], "--scout-config needs --live"),
     ],
 )
 def test_prove_needs_probes_or_live(tmp_path: Path, extra: list[str], message: str) -> None:

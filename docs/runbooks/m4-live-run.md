@@ -1221,7 +1221,91 @@ Any other count is a strike leftover: report it with the D6c output. A
 
 ### D7. Prove the fix as the agent, with the D-1 to D-7 evidence
 
+The `secrets/get` probe first reads the secret's ARM metadata (never its value)
+to check it is tagged `fns-data = synthetic` (M3's V6). Harden took away the
+agent's Contributor, so the agent can no longer make that read: session D's
+first D7 got `pre-flight HTTP 403`, the probe was `not-run`, and `secrets/get`
+stayed `inconclusive` (exit 3; FINDINGS 2026-11-28). `--scout-config` sends that
+one metadata read as the scout (Reader) instead; the `GET` that must be denied is
+still the agent's (DECISIONS 2026-11-28, pending review, amending V6). D7a to D7e
+get the scout, the scope and the recording ready for it.
+
 #### D7a
+
+Is the scout still signed in, in its own profile (D1b)?
+
+```powershell
+$env:AZURE_CONFIG_DIR = $scoutDir
+az account show --query "{tenant:tenantId, type:user.type, name:user.name}" -o table
+Remove-Item Env:AZURE_CONFIG_DIR
+```
+
+**Expect:** the lab tenant, `type` `servicePrincipal`, and the scout's appId
+(`$scoutId`) as `name`: go to D7d. An error instead (no profile, or "Please run
+'az login'"): D7b and D7c sign the scout back in.
+
+#### D7b
+
+Only if D7a printed an error. As yourself, not as the agent:
+
+```powershell
+Remove-Item Env:AZURE_CONFIG_DIR -ErrorAction SilentlyContinue
+$scoutId = az ad app list --display-name sp-fns-scout --query "[0].appId" -o tsv
+az ad app credential list --id $scoutId --cert --query "[?displayName=='fns-m4-scout'].keyId" -o tsv
+Test-Path $scoutCred.fileWithCertAndPrivateKey
+```
+
+**Expect:** a `keyId` and `True`: the certificate from D1a is still there, go to
+D7c. Anything else (no `keyId`, `False`, or an error because `$scoutCred` is
+gone): delete each printed `keyId` with
+`az ad app credential delete --id $scoutId --key-id <keyId>`, run D1a (a new
+certificate, 3 minutes), then D7c.
+
+#### D7c
+
+```powershell
+New-Item -ItemType Directory -Force $scoutDir | Out-Null
+$env:AZURE_CONFIG_DIR = $scoutDir
+az login --service-principal --username $scoutId --certificate $scoutCred.fileWithCertAndPrivateKey --tenant $tenant -o none
+az account show --query "{tenant:tenantId, type:user.type, name:user.name}" -o table
+Remove-Item Env:AZURE_CONFIG_DIR
+```
+
+**Expect:** as in D7a. D8 (C5) signs it out and deletes its certificate as before.
+
+#### D7d
+
+The scope must list the metadata read for `scout`. A `scope.lab.yaml` rendered
+before this fix lists it only for `prove`. This adds the one line under `scout:`
+if it is missing, and changes nothing else (`lab/scope.tf` renders it from now
+on). Without it, `prove --scout-config` refuses to start (exit 2, nothing sent).
+
+```powershell
+uv run python -I -c "import pathlib,re; p=pathlib.Path('scope.lab.yaml'); t=p.read_text(encoding='utf-8'); op='    - arm:Microsoft.KeyVault/vaults/secrets/read'; m=re.search(r'(?ms)^  scout:\n(.*?)^  [a-z]', t); print('scout line: already there' if op+'\n' in m[1] else ('scout line: added', p.write_text(t.replace('  scout:\n', '  scout:\n'+op+'\n', 1), encoding='utf-8', newline='\n'))[0])"
+uv run fns scope check scope.lab.yaml
+@(Select-String -Path scope.lab.yaml -Pattern "^    - arm:Microsoft.KeyVault/vaults/secrets/read$").Count   # 2: scout and prove
+```
+
+**Expect:** `scout line: added` (or `already there`), `valid scope.lab.yaml`, and
+`2`. The strike window (`strike.expires_at`) does not matter here: it stops
+writes only, and D7 makes none. The scope's own `expires_at` must still be ahead.
+
+#### D7e
+
+Only when re-running D7f (as after session D's first D7): `--record` refuses a
+recording that already has `probes.json` (exit 2, `exists; not overwriting it`,
+nothing sent). Delete that one file, and nothing else; the scout recording stays
+as D4a wrote it.
+
+```powershell
+Remove-Item fixtures\lab-run-5\probes.json
+Get-ChildItem fixtures\lab-run-5 -Name
+```
+
+**Expect:** `_idmap.json`, `exchanges.json`, `manifest.json` and `scope.yaml`,
+and no `probes.json`.
+
+#### D7f
 
 `--after-strike` adds each D-step's result to the finding it observes
 (`docs/DECISIONS.md`: D6, and option B, approved 2026-11-27). A D-step counts like
@@ -1233,17 +1317,19 @@ or another mode before anything is recorded.
 ```powershell
 $env:AZURE_CONFIG_DIR = $agentDir
 az account show --query "{tenant:tenantId, type:user.type}" -o table   # type: servicePrincipal
-uv run fns prove --contract .fns\m4\recorded.fns.yaml --snapshot $snap --live --scope scope.lab.yaml --record fixtures/lab-run-5 --identity local-verifier --after-strike $dRun
+uv run fns prove --contract .fns\m4\recorded.fns.yaml --snapshot $snap --live --scope scope.lab.yaml --record fixtures/lab-run-5 --identity local-verifier --after-strike $dRun --scout-config $scoutDir
 $LASTEXITCODE
 az logout
 Remove-Item Env:AZURE_CONFIG_DIR
 ```
 
-**Expect:** `type` `servicePrincipal`, then:
+**Expect:** `type` `servicePrincipal`; `LIVE probes as object <agent>`, then
+`secrets/get metadata pre-flight as the scout, object <scout>`; then:
 
 | Item | Expected verdict | Why |
 | --- | --- | --- |
-| Key Vault `secrets/get`, `secrets/list`; payroll `blob/read` | **`pass`**, `verified` | observed denied, no path left |
+| Key Vault `secrets/get` | **`pass`**, `verified` | observed denied: the scout's pre-flight found the synthetic tag, then the agent's `GET` got 403 `ForbiddenByRbac`; no path left. Without `--scout-config` it is **`inconclusive`** ("needs an observed denial (rung 3)"), the probe is `not-run`, and the run exits 3 |
+| Key Vault `secrets/list`; payroll `blob/read` | **`pass`**, `verified` | observed denied (no pre-flight), no path left |
 | invoices `blob/read` (must still do) | **`pass`**, `verified` | observed allowed |
 | `application:id-verifier`, `application:sp-fns-scout` (`credentials/update`, `owners/update`) | **`pass`**, `verified`, the D-step's 403 as supporting evidence; reason "denied by an after-harden strike (D-2) (observed), and every modeled path is refuted" (D-3, D-4, D-5 likewise) | option B: a LIVE 403 on the exact operation and object, no path, and no open surface (D4's PIM check) |
 | `directory:tenant applications/credentials/update` | **`inconclusive`**, D-2's `denied` attached as context | D-2 is one application, not every application (approved 2026-11-27) |
@@ -1258,12 +1344,17 @@ inconclusive items and no surface is open. The lab contract's budget (approved
 rung 2 by design), `directory:tenant applications/credentials/update` (one app's
 denial isn't tenant-wide) and `directory:tenant roleAssignments/write` (SD3).
 Option B moves the four application items and the two `listKeys` items to `pass`
-(`tests/prove/test_session_d_budget.py`).
+(`tests/prove/test_session_d_budget.py`). No `not recorded (cannot be replayed)`
+line should print.
 
 - **Exit 3** with a `not accepted by the budget: <item>` line: another item is
   inconclusive. That is a stop, even when the count is 3 or less. The usual
-  causes: a D-step that did not print `denied` and `403` in D6, or an open
-  surface (D4's PIM check). Send its reasons.
+  causes: a D-step that did not print `denied` and `403` in D6, an open surface
+  (D4's PIM check), or `secrets/get` with `not recorded (cannot be replayed):
+  data-read secrets/get ... not-run` (the pre-flight did not run as the scout, or
+  the scout's read was refused: check D7a and D7d). Send its reasons.
+- **Exit 4**, `refused: ... scout`: the scout profile is signed in as the agent, or
+  as a test identity. Redo D7b and D7c.
 - **Exit 1**, or any finding that **fails**: a stop. Send the reasons.
 
 ### D8. Sign out and delete the certificates
@@ -1290,7 +1381,7 @@ my checks.
 
 The D1b contain summary; the D2a harden proposal and its `plan sha256:` line;
 the D3b plan summary; the D4a contain summary and the four D4b outputs; the D5b
-plan summary, if you ran it; the D6c run output (IDs replaced); the three D6d lines; the D7a output
+plan summary, if you ran it; the D6c run output (IDs replaced); the three D6d lines; the D7a, D7d and D7f outputs
 and exit code; the D8 checks.
 
 ---

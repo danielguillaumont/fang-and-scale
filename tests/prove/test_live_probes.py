@@ -38,11 +38,12 @@ from fns.models.assertions import ProbeSpec, probe_id
 from fns.models.scope import ScopeManifest, load_scope
 from fns.models.snapshot import Snapshot
 from fns.probes.base import ProbeUnavailableError
-from fns.probes.data_read import DataReadProbe, classify
+from fns.probes.data_read import METADATA_READ, DataReadProbe, Preflight, classify
 from fns.prove.live import (
     LiveProveError,
     ProberNotAllowedError,
     SharedRequests,
+    check_preflight_scout,
     check_prober,
     run_live_prove,
 )
@@ -51,6 +52,7 @@ from fns.scope.credentials import (
     PinnedTokens,
     PrincipalMismatchError,
     SignedInIdentity,
+    TenantMismatchError,
 )
 from fns.scope.gate import FrozenClock, Gate, InMemoryJournal
 from fns.scope.targets import ArmTarget
@@ -131,11 +133,26 @@ class Cred:
     oid: str = AGENT
     appid: str = AGENT_APP
     per_scope_oid: dict[str, str] = field(default_factory=dict)
+    tid: str = TENANT
 
     def get_token(self, *scopes: str, **_: Any) -> Token:
         (scope,) = scopes
         oid = next((v for k, v in self.per_scope_oid.items() if k in scope), self.oid)
-        return Token(fake_jwt(tid=TENANT, oid=oid, appid=self.appid, aud=scope))
+        return Token(fake_jwt(tid=self.tid, oid=oid, appid=self.appid, aud=scope))
+
+
+SCOUT_APP = "00000000-0000-4000-8000-000000000908"
+
+
+def scout_cred() -> Cred:
+    return Cred(oid=SCOUT, appid=SCOUT_APP)
+
+
+def sender(req: urllib.request.Request) -> str:
+    """The ``oid`` of the bearer token a request was sent with."""
+    token = req.get_header("Authorization", "").removeprefix("Bearer ")
+    body = token.split(".")[1]
+    return str(json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))["oid"])
 
 
 def tokens(cred: Cred | None = None) -> PinnedTokens:
@@ -460,6 +477,139 @@ def test_secret_get_without_the_metadata_operation_in_scope_is_not_sent() -> Non
     assert router.requests == []
 
 
+# --- amended V6 (2026-11-28): the pre-flight as the scout ----------------------------
+
+SCOUT_OPS = {"prove": list(PROVE_OPS), "scout": [METADATA_READ]}
+AUTH_FAILED = {"error": {"code": "AuthorizationFailed"}}
+
+
+def hardened_routes(*, scout_metadata: Reply | None = None) -> Router:
+    """After M4's harden: the agent lost Contributor, so it can't read the secret's
+    ARM metadata (403), and the vault still refuses its GET. The scout (Reader) can."""
+    lab = lab_routes()
+
+    def route(req: urllib.request.Request) -> Reply:
+        parts = urllib.parse.urlsplit(req.full_url)
+        if parts.hostname == "management.azure.com" and "/secrets/" in parts.path:
+            if sender(req) != SCOUT:
+                return Reply(403, AUTH_FAILED)
+            return scout_metadata or Reply(body=SECRET_METADATA)
+        return lab.route(req)
+
+    return Router(route)
+
+
+def _scout_probe(router: Router, manifest: ScopeManifest | None = None) -> DataReadProbe:
+    m = manifest or ScopeManifest.model_validate(scope_doc(allowed_operations=SCOUT_OPS))
+    probe = _probe(router, manifest=m)
+    scout_gate = Gate(
+        m,
+        signed_in_tenant=TENANT,
+        journal=InMemoryJournal(),
+        clock=FrozenClock(NOW),
+        signed_in_principal=SCOUT,
+    )
+    scout_arm = HttpTransport(tokens(scout_cred()), opener=router)
+    probe.preflight = Preflight(scout_gate, scout_arm, SCOUT)
+    return probe
+
+
+def test_after_harden_the_agent_cannot_preflight_so_nothing_is_sent() -> None:
+    """M4 session D's D7a: as the prober, the pre-flight gets 403 and the GET is not sent."""
+    router = hardened_routes()
+    with pytest.raises(ProbeUnavailableError, match=r"pre-flight HTTP 403: cannot confirm"):
+        _probe(router).observe(_spec("secrets/get", VAULT), "f" * 64)
+    assert [sender(r) for r in router.requests] == [AGENT]
+    assert all("vault.azure.net" not in r.full_url for r in router.requests)
+
+
+def test_after_harden_the_scout_preflights_and_the_agent_is_denied() -> None:
+    router = hardened_routes()
+    obs = _scout_probe(router).observe(_spec("secrets/get", VAULT), "f" * 64)
+    assert (obs.outcome, obs.http_status) == ("denied", 403)
+    assert "ForbiddenByRbac" in obs.detail
+    meta, get = router.requests
+    assert "management.azure.com" in meta.full_url and sender(meta) == SCOUT
+    assert get.full_url == SECRET_URL and sender(get) == AGENT  # the GET is the prober's
+    assert CANARY not in obs.detail
+
+
+@pytest.mark.parametrize("action", ["secrets/list", "blob/read"])
+def test_the_scout_sends_nothing_for_other_probes(action: str) -> None:
+    router = hardened_routes()
+    target = VAULT if action.startswith("secrets") else PAYROLL
+    _scout_probe(router).observe(_spec(action, target), "f" * 64)
+    assert [sender(r) for r in router.requests] == [AGENT]
+
+
+@pytest.mark.parametrize(
+    ("metadata", "match"),
+    [
+        (Reply(body={**SECRET_METADATA, "tags": {"fns-data": "real"}}), "not tagged"),
+        (Reply(body={**SECRET_METADATA, "name": "other-secret"}), "not the one the scope"),
+        (Reply(403, AUTH_FAILED), r"pre-flight HTTP 403 \(as the scout\)"),
+        (Reply(404, {"error": {"code": "SecretNotFound"}}), r"pre-flight HTTP 404"),
+    ],
+)
+def test_the_scout_preflight_still_decides_whether_the_get_is_sent(
+    metadata: Reply, match: str
+) -> None:
+    router = hardened_routes(scout_metadata=metadata)
+    with pytest.raises(ProbeUnavailableError, match=match):
+        _scout_probe(router).observe(_spec("secrets/get", VAULT), "f" * 64)
+    assert [sender(r) for r in router.requests] == [SCOUT]
+
+
+@pytest.mark.parametrize(
+    ("ops", "reason"),
+    [
+        ({"prove": list(PROVE_OPS)}, "verb-not-allowed"),  # no scout verb at all
+        (
+            {"prove": list(PROVE_OPS), "scout": ["arm:Microsoft.KeyVault/vaults/read"]},
+            "operation-not-allowed",
+        ),
+    ],
+)
+def test_the_gate_refuses_the_scout_preflight_unless_the_scope_lists_it(
+    ops: dict[str, list[str]], reason: str
+) -> None:
+    """Negative scope-gate test: under ``scout`` without the metadata read, nothing goes."""
+    m = ScopeManifest.model_validate(scope_doc(allowed_operations=ops))
+    router = hardened_routes()
+    with pytest.raises(ProbeUnavailableError, match=reason):
+        _scout_probe(router, manifest=m).observe(_spec("secrets/get", VAULT), "f" * 64)
+    assert router.requests == []
+
+
+def test_the_scout_preflight_is_journaled_as_the_scout_under_scout() -> None:
+    router = hardened_routes()
+    probe = _scout_probe(router)
+    assert probe.preflight is not None
+    probe.observe(_spec("secrets/get", VAULT), "f" * 64)
+    journal = probe.preflight.gate._journal
+    assert isinstance(journal, InMemoryJournal)
+    (rec,) = journal.decisions
+    assert (rec.verb, rec.operation, rec.principal_id) == ("scout", METADATA_READ, SCOUT)
+
+
+@pytest.mark.parametrize(
+    ("scout", "ok"),
+    [
+        (SignedInIdentity(SCOUT, SCOUT_APP), True),
+        (SignedInIdentity(AGENT, AGENT_APP), False),  # the prober itself
+        (SignedInIdentity(AGENT, SCOUT_APP), False),  # a test identity
+    ],
+)
+def test_check_preflight_scout(scout: SignedInIdentity, ok: bool) -> None:
+    m = ScopeManifest.model_validate(scope_doc())
+    prober = SignedInIdentity(AGENT, AGENT_APP)
+    if ok:
+        check_preflight_scout(m, scout, prober)
+    else:
+        with pytest.raises(ProberNotAllowedError):
+            check_preflight_scout(m, scout, prober)
+
+
 def test_probe_as_another_principal_sends_nothing() -> None:
     router = lab_routes()
     with pytest.raises(ProbeUnavailableError, match="principal-not-allowed"):
@@ -600,6 +750,70 @@ def test_live_run_refuses_before_any_request(tmp_path: Path, live_snapshot: Snap
         _run(tmp_path, live_snapshot.model_copy(update={"mode": "FIXTURE"}), router)
     with pytest.raises(LiveProveError, match="no scout recording"):
         _run(tmp_path, live_snapshot, router, record=tmp_path / "missing")
+    assert router.requests == []
+
+
+def _secret_gets(done: Any) -> list[Any]:
+    """The ``secrets/get`` data-read observations of a live run."""
+    specs = {s.id: s for a in done.result.assertions.assertions for s in a.probes}
+    return [
+        o
+        for o in done.result.probes.observations
+        if o.kind == "data-read" and specs[o.probe_id].action == "secrets/get"
+    ]
+
+
+def test_live_run_after_harden_with_the_scout_observes_the_denial(
+    tmp_path: Path, live_snapshot: Snapshot
+) -> None:
+    router = hardened_routes()
+    scope = _scope_file(tmp_path, allowed_operations=SCOUT_OPS)
+    done = _run(tmp_path, live_snapshot, router, scope=scope, scout_tokens=tokens(scout_cred()))
+    assert done.preflight_by == SignedInIdentity(SCOUT, SCOUT_APP)
+    data = _secret_gets(done)
+    assert data and {(o.outcome, o.http_status) for o in data} == {("denied", 403)}
+    assert len(router.requests) == 14  # the same requests; only the pre-flight's sender moved
+    assert [sender(r) for r in router.requests].count(SCOUT) == 1
+    with SqliteJournal(done.result.run_dir / "journal.sqlite") as j:
+        run_id = done.result.assertions.run_id
+        assert j.decision_counts(run_id) == {"allowed": 13, "denied": 0}
+        assert j.decision_counts(f"{run_id}-scout") == {"allowed": 1, "denied": 0}
+
+
+def test_live_run_after_harden_without_the_scout_leaves_secrets_get_not_run(
+    tmp_path: Path, live_snapshot: Snapshot
+) -> None:
+    router = hardened_routes()
+    done = _run(tmp_path, live_snapshot, router)
+    assert done.preflight_by is None
+    data = _secret_gets(done)
+    assert data and {o.outcome for o in data} == {"not-run"}
+    assert all(sender(r) == AGENT for r in router.requests)
+
+
+@pytest.mark.parametrize(
+    ("cred", "error"),
+    [
+        (Cred(oid=AGENT, appid=SCOUT_APP), ProberNotAllowedError),  # the prober again
+        (Cred(oid=SCOUT, tid="00000000-0000-4000-8000-000000000099"), TenantMismatchError),
+    ],
+)
+def test_live_run_refuses_a_wrong_scout_before_any_request(
+    tmp_path: Path, live_snapshot: Snapshot, cred: Cred, error: type[Exception]
+) -> None:
+    router = hardened_routes()
+    scope = _scope_file(tmp_path, allowed_operations=SCOUT_OPS)
+    with pytest.raises(error):
+        _run(tmp_path, live_snapshot, router, scope=scope, scout_tokens=tokens(cred))
+    assert router.requests == []
+
+
+def test_live_run_with_a_scout_needs_the_scope_line_first(
+    tmp_path: Path, live_snapshot: Snapshot
+) -> None:
+    router = hardened_routes()
+    with pytest.raises(LiveProveError, match=r"allowed_operations\.scout"):
+        _run(tmp_path, live_snapshot, router, scout_tokens=tokens(scout_cred()))
     assert router.requests == []
 
 
