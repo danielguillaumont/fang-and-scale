@@ -156,20 +156,20 @@ lab run: a FIXTURE replay, labelled as one. Download it and open it in a browser
 
 ## Install and verify the release
 
-Python 3.12. Not on PyPI. Download the v0.1.0 wheel, check its build provenance
+Python 3.12. Not on PyPI. Download the v0.2.0 wheel, check its build provenance
 attestation, then install that file:
 
 ```
-gh release download v0.1.0 -R danielguillaumont/fang-and-scale -p "*.whl" -D fns-0.1.0
-gh attestation verify fns-0.1.0/fang_and_scale-0.1.0-py3-none-any.whl -R danielguillaumont/fang-and-scale
-pipx install --python 3.12 fns-0.1.0/fang_and_scale-0.1.0-py3-none-any.whl
+gh release download v0.2.0 -R danielguillaumont/fang-and-scale -p "*.whl" -D fns-0.2.0
+gh attestation verify fns-0.2.0/fang_and_scale-0.2.0-py3-none-any.whl -R danielguillaumont/fang-and-scale
+pipx install --python 3.12 fns-0.2.0/fang_and_scale-0.2.0-py3-none-any.whl
 fns demo contain --bundled
 ```
 
 `gh attestation verify` checks that the file was built by this repository's
-`release.yml` from the `v0.1.0` tag, with a Sigstore-signed provenance statement.
+`release.yml` from the `v0.2.0` tag, with a Sigstore-signed provenance statement.
 Or install straight from the tag:
-`pipx install --python 3.12 "git+https://github.com/danielguillaumont/fang-and-scale@v0.1.0"`.
+`pipx install --python 3.12 "git+https://github.com/danielguillaumont/fang-and-scale@v0.2.0"`.
 For keyless Sigstore signing of your own runs (`fns prove --sign sigstore`), add the
 `sigstore` extra. The [quickstart](docs/QUICKSTART.md) walks through every demo in
 under 5 minutes.
@@ -266,8 +266,8 @@ not a trusted log, and reports label them `Sigstore STAGING`.
 
 ## Project status
 
-- **v0.1.0 released 2026-11-27**, with build provenance attestations
-  ([CHANGELOG](CHANGELOG.md)). A personal research project: one maintainer, one
+- **v0.2.0 released 2026-11-28** (v0.1.0 on 2026-11-27), with build provenance
+  attestations ([CHANGELOG](CHANGELOG.md)). A personal research project: one maintainer, one
   lab tenant, public since 2026-11-26.
 - **Ran live:** scout (M1), contain (M2), and prove with probes as the
   compromised identity (M3), all on 2026-11-26, and the M4 log path check on
@@ -290,7 +290,7 @@ Day-to-day state: `docs/STATUS.md`.
 | M2 Contain | reach engine, escalation rules, settings and PIM collectors | done, live |
 | M3 Prove | freeze, probes, isolated verifier, signed bundle | done, live |
 | M4 Harden + detect | minimizer, record mode, KQL rules, strikes | built offline; **live run next**: `docs/runbooks/m4-live-run.md` (the log path check passed: `docs/runbooks/m4-log-path-check.md`) |
-| M5 Mutation + CI | mutation score, HTML report, GitHub Action | done; v0.1.0 released |
+| M5 Mutation + CI | mutation score, HTML report, GitHub Action | done; v0.2.0 released |
 | M6 Strike + agents | Agent ID, the MCP server, an LLM proposer bake-off | started: the read-only MCP server, Agent ID findings `not-assessed`; design notes in `docs/milestones/` |
 
 ## Docs
