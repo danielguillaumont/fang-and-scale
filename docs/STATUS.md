@@ -15,7 +15,9 @@ Three strike runs, on the lab tenant (relative times only; details in FINDINGS
 about 36 min, Key Vault change about 6, credential added about 6 to 8, Graph app
 role granted about 8, sign-in with a non-key credential about 23. Suppression is
 off, so each rule re-alerted on every 15-minute run: FINDINGS row, and a DECISIONS
-row **pending review** proposing `suppression_enabled` for 1 hour. The rules are
+row proposed `suppression_enabled` for 1 hour; Daniel **declined** it (it would
+hide a second real event within the hour, which session D needs to see), and a
+new row **pending review** proposes incident grouping instead. The rules are
 unchanged.
 
 **Recorded in #113:**
@@ -39,7 +41,8 @@ unchanged.
 - `fixtures/lab-run-4` (session A's baseline): the no-real-IDs scan passes on it,
   and `_idmap.json` stays gitignored. It goes in its own PR, as the runbook says.
 
-**Needs Daniel:** review the suppression row (pending review). Session D next.
+**Needs Daniel:** ~~review the suppression row~~: declined 2026-11-28. Review the
+incident-grouping row (pending review). Session D next.
 
 ## M4 session C re-run: S4 observed live, its undo now retries (#112, 2026-11-28)
 

@@ -5,7 +5,7 @@ just created: the token endpoint refused it (401), ``removePassword`` refused it
 (400), and the scout's read-back did not list it, so verification called the app
 "as before" while the password was still there. The likely cause is replication
 lag on a brand-new credential. Three places now wait for it, each with a fixed
-limit (DECISIONS 2026-11-28, pending review):
+limit (DECISIONS 2026-11-28, approved 2026-11-28):
 
 - S4's token request, only on :data:`TOKEN_RETRY_AADSTS` and never past the plan's
   expiry (:data:`TOKEN_RETRY`);

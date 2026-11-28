@@ -938,7 +938,8 @@ a `detection-gap` (PLAN §4). That is a result, not a stop.
   to `firstSeen` (FINDINGS 2026-11-28).
 - `Alerts` above 1 per rule is expected: suppression is off, so a rule alerts
   again on each 15-minute run while the event is inside its 1-hour window
-  (FINDINGS 2026-11-28; a fix is pending review in DECISIONS).
+  (FINDINGS 2026-11-28). Suppression was declined, so a second event is not
+  hidden; grouping the alerts into one incident is pending review in DECISIONS.
 
 ### C7. Paste back (session C)
 
