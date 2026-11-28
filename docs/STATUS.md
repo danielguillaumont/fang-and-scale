@@ -1,5 +1,33 @@
 # Status
 
+## v0.2.0 is released (2026-11-28)
+
+Daniel tagged `v0.2.0` on #107's merge commit
+(`f35f1377c290a1e74d509b143b34b822c3ed93da`) and published the release
+(2026-11-28 17:03 UTC: wheel, sdist, `sbom.cdx.json`, `SHA256SUMS`); its
+attestations verify. Both pending rows (the lab scope's optional reads, the
+release prep) are approved.
+
+**Pin follow-up (#108), done.** `docs/examples/blast-radius.yml` and
+`docs/ACTION.md` pin the action to `f35f137...` with `# v0.2.0`;
+`tests/test_action.py` holds the SHA and refuses any other pin or the old
+placeholder. The README's download, verify and install lines and its status
+line say v0.2.0 (`tests/test_readme_front.py`, `PUBLISHED = "0.2.0"`).
+`CHANGELOG.md`'s "Unreleased" is open and empty. One DECISIONS row, pending
+review. LV-15 (the action from another repository) is ready to run.
+
+**Needs Daniel:**
+
+- Review the DECISIONS row "the v0.2.0 pin follow-up (#108)".
+- LV-15 when you want it: copy `docs/examples/blast-radius.yml` into a test
+  repository, open a pull request, push twice (`docs/runbooks/live-validation-backlog.md`).
+- The M4 live sessions: `docs/runbooks/m4-preflight.md`, then
+  `docs/runbooks/m4-live-run.md` session A (it now also checks LV-1, LV-2 and
+  part of LV-4 and LV-9).
+
+**To resume (`continue`):** nothing is queued. Next work comes from the M4
+session A results or Daniel's next queue.
+
 ## Owner decisions follow-up (2026-11-28)
 
 Daniel's review of the coverage build session. Same hard rules: no Azure,
@@ -84,9 +112,7 @@ object:
    107, which `tests/test_release.py` checks); STATUS gets "v0.2.0 is released";
    a DECISIONS row. Then LV-15 can run (`docs/runbooks/live-validation-backlog.md`).
 
-**To resume (`continue`):** every row above is done. Next: Daniel tags v0.2.0
-(Needs Daniel 1), then the pin follow-up (Needs Daniel 2); or the M4 live
-sessions (`docs/runbooks/m4-preflight.md`, then `m4-live-run.md` session A).
+Both steps are done: the tag (Daniel) and the pin follow-up (#108, above).
 
 ## Summary: coverage build session (2026-11-28) — done
 
@@ -224,10 +250,8 @@ pending-review rows dated 2026-11-28 in DECISIONS first.
   the M4 sessions; until then the new collectors are fixture-only.
 - ~~Scout replay at scale is journal-bound: decide whether replay-only journal
   durability is worth changing~~: left as is (#105).
-- Tag the next release when ready (v0.2.0 is prepared, #107: see "Needs Daniel
-  (v0.2.0)" above), then put its commit SHA in place of `RELEASE_COMMIT_SHA` in
-  `docs/examples/blast-radius.yml` and `docs/ACTION.md` (and the test that pins
-  it), and run LV-15.
+- ~~Tag the next release, then replace `RELEASE_COMMIT_SHA`~~: v0.2.0 tagged
+  and pinned (#107, #108). LV-15 is still to run.
 
 ## v0.1.0 is released (2026-11-27)
 

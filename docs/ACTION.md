@@ -12,7 +12,7 @@ run wrote, or a recorded FIXTURE set.
 **Status (2026-11-28).** This repository runs the action on its own pull
 requests (`.github/workflows/blast-radius.yml`). Use from another repository
 follows the same path, but has not been tried from one yet (backlog LV-15).
-The `fixture` input and the `contain-json` output are newer than v0.1.0.
+The `fixture` input and the `contain-json` output are new in v0.2.0.
 
 ## Try it without a tenant
 
@@ -21,7 +21,7 @@ workflow. It replays the bundled FIXTURE tenant, so it runs with no Azure login:
 
 ```yaml
 - id: fns
-  uses: danielguillaumont/fang-and-scale@RELEASE_COMMIT_SHA # vX.Y.Z
+  uses: danielguillaumont/fang-and-scale@f35f1377c290a1e74d509b143b34b822c3ed93da # v0.2.0
   with:
     fixture: bundled
     fail-on-contract: "false"
@@ -39,7 +39,7 @@ identity and a scope, and that belongs in a job you control (see the
 [guide](GUIDE.md)). Pass what it wrote:
 
 ```yaml
-- uses: danielguillaumont/fang-and-scale@RELEASE_COMMIT_SHA # vX.Y.Z
+- uses: danielguillaumont/fang-and-scale@f35f1377c290a1e74d509b143b34b822c3ed93da # v0.2.0
   with:
     contract: contracts/billing-agent.fns.yaml
     snapshot: .fns/snapshots/<digest>.json
@@ -85,8 +85,9 @@ identity and a scope, and that belongs in a job you control (see the
 ## Pinning
 
 Pin the action to the full commit SHA of a release tag, with the tag in a
-comment, as `actions/checkout` is pinned above. v0.1.0 is
-`0ddfa34f62a8f94a374150664957c962be7a4fa2`; it has every input above except
+comment, as `actions/checkout` is pinned above. v0.2.0 is
+`f35f1377c290a1e74d509b143b34b822c3ed93da` and has every input and output above.
+v0.1.0 is `0ddfa34f62a8f94a374150664957c962be7a4fa2`; it has every input except
 `fixture`, and every output except `contain-json`. Dependabot's
 `github-actions` ecosystem updates such pins.
 

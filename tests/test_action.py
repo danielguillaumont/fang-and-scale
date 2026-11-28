@@ -190,6 +190,9 @@ def test_dependabot_watches_every_ecosystem_we_pin() -> None:
 
 # The action as other repositories use it (docs/ACTION.md, docs/examples/blast-radius.yml).
 ACTION_DOC = ROOT / "docs" / "ACTION.md"
+RELEASE_SHA = "f35f1377c290a1e74d509b143b34b822c3ed93da"
+"""``git rev-parse "v0.2.0^{commit}"``: the commit v0.2.0 is tagged on (#107's merge).
+A literal, because CI checkouts have no tags."""
 EXAMPLE = ROOT / "docs" / "examples" / "blast-radius.yml"
 _ROW = re.compile(r"^\| `([\w-]+)` \| (.+?) \|", re.MULTILINE)
 
@@ -224,7 +227,7 @@ def test_the_example_is_the_self_test_with_a_pinned_ref_and_the_comment_on() -> 
     theirs = [dict(s) for s in job["steps"]]
     ours = [dict(s) for s in mine["steps"]]
     action = next(s for s in theirs if s.get("id") == "fns")
-    assert action["uses"] == "danielguillaumont/fang-and-scale@RELEASE_COMMIT_SHA"
+    assert action["uses"] == f"danielguillaumont/fang-and-scale@{RELEASE_SHA}"
     assert next(s for s in ours if s.get("id") == "fns")["uses"] == "./"
     for steps in (theirs, ours):
         fns = next(s for s in steps if s.get("id") == "fns")
@@ -318,3 +321,18 @@ def test_the_lab_fixture_test_sets_every_variable_the_action_passes() -> None:
     lab_test = source.split("def test_action_script_on_the_lab_fixture", 1)[1].split("\ndef ", 1)[0]
     for name in run["env"]:
         assert f'"{name}"' in lab_test, f"{name} is set by the action but not by the test"
+
+
+def test_every_pin_of_this_action_is_the_v0_2_0_commit() -> None:
+    """Other repositories pin a full commit SHA with the tag in a comment (docs/ACTION.md,
+    "Pinning"); the placeholder is gone now that v0.2.0 exists."""
+    pin = re.compile(r"uses: danielguillaumont/fang-and-scale@(\S+)( # \S+)?")
+    for path in (EXAMPLE, ACTION_DOC):
+        text = path.read_text(encoding="utf-8")
+        assert "RELEASE_COMMIT_SHA" not in text and "vX.Y.Z" not in text, path.name
+        found = pin.findall(text)
+        assert found, path.name
+        for ref, comment in found:
+            assert re.fullmatch(r"[0-9a-f]{40}", ref), (path.name, ref)
+            assert (ref, comment) == (RELEASE_SHA, " # v0.2.0"), path.name
+    assert f"v0.2.0 is `{RELEASE_SHA}`" in " ".join(ACTION_DOC.read_text(encoding="utf-8").split())

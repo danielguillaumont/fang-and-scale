@@ -17,6 +17,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
+PUBLISHED = "0.2.0"
+"""The newest published release. Not the package version: during a release's prep
+the README keeps pointing at the last published one (DECISIONS, 2026-11-28)."""
 _spec = importlib.util.spec_from_file_location(
     "render_images", ROOT / "scripts" / "render_images.py"
 )
@@ -90,11 +93,18 @@ def test_no_stale_release_claim_is_left() -> None:
     for doc in (README, quickstart):
         for stale in ("not tagged", "Until the `v0.1.0` tag exists", "no release yet"):
             assert stale not in doc, stale
-    assert "v0.1.0 released 2026-11-27" in README
+    assert f"v{PUBLISHED} released 2026-11-28" in README
+    assert "v0.1.0 on 2026-11-27" in README
 
 
 def test_the_release_verification_matches_the_release_files() -> None:
     section = README.split("## Install and verify the release", 1)[1].split("\n## ", 1)[0]
-    wheel = "fang_and_scale-0.1.0-py3-none-any.whl"
-    assert f"gh attestation verify fns-0.1.0/{wheel} -R danielguillaumont/fang-and-scale" in section
-    assert f"pipx install --python 3.12 fns-0.1.0/{wheel}" in section
+    wheel = f"fang_and_scale-{PUBLISHED}-py3-none-any.whl"
+    download = f'gh release download v{PUBLISHED} -R danielguillaumont/fang-and-scale -p "*.whl"'
+    assert f"{download} -D fns-{PUBLISHED}" in section
+    verify = f"gh attestation verify fns-{PUBLISHED}/{wheel}"
+    assert f"{verify} -R danielguillaumont/fang-and-scale" in section
+    assert f"pipx install --python 3.12 fns-{PUBLISHED}/{wheel}" in section
+    assert f"from the `v{PUBLISHED}` tag" in section
+    assert f'fang-and-scale@v{PUBLISHED}"`' in section
+    assert "0.1.0" not in section
