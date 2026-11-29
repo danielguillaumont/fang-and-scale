@@ -1,5 +1,43 @@
 # Status
 
+## M4 is done: the exit gate is met live (session D, 2026-11-28)
+
+Session D ran on the lab tenant after sessions A to C (relative results only;
+FINDINGS 2026-11-28):
+
+| Step | Result |
+| --- | --- |
+| D1 | critical reachable 11, `must_still_do` failures 0 |
+| D2, D3 | `harden` proposed exactly two removals (Graph `Application.ReadWrite.OwnedBy`; Contributor on the RG): critical reachable 11 to 0, legitimate use 2 to 2. Applied: 0 add, 0 change, 2 destroy |
+| D4 | a fresh scout recorded `fixtures/lab-run-5`; `contain` 0 critical reachable; PIM `not-applicable` with evidence |
+| D6 | D-1 to D-7 all `denied` 403, seven `verify ok`, exit 0; the admin's check found no leftovers |
+| D7 | first run exit 3 (`secrets/get` `not-run`: its pre-flight was refused as the agent), fixed in #116; re-run with `--scout-config`: 10 `pass`, 3 `inconclusive` (exactly the accepted three), `WITHIN BUDGET`, exit 0, `secrets/get` observed denied |
+
+**The M4 exit gate** (`docs/milestones/M4-plan.md`), item by item:
+
+1. **Record:** session B's `fns record` gave the `must_still_do` items, and
+   they held throughout (D1: 0 failures; legitimate use 2 to 2).
+2. **Harden:** the smallest diff, two removals, turned the recorded contract
+   green in the model with legitimate use kept (D2).
+3. **Prove the fix:** live `prove` as the agent after the diff was applied.
+   The forbidden reads were observed denied and the invoices read observed
+   allowed. No path is left: 0 critical reachable. Exit 0 within the approved
+   budget (D7 re-run).
+4. **Detect:** all four K5 strikes fired their rules in session C, plus the
+   sign-in rule, each with its latency (FINDINGS 2026-11-28).
+
+**Met:** all four items, live. **Still open from the same plan:** replaying
+`lab-run-4` and `lab-run-5` as regression tests ("each live run is recorded,
+sanitized and committed as a fixture ... and replayed as a regression test").
+`lab-run-4` is committed (#114) and `lab-run-5` goes in its own PR. Neither is
+replayed by a test yet; that is proposed for v0.3.0.
+
+**DECISIONS:** #116's V6 amendment is approved (2026-11-28), with an owner-review
+row. Still pending review: incident grouping for the detection rules.
+
+**Next:** the `lab-run-5` fixture PR, the CodeQL alert in
+`tests/prove/test_live_probes.py`, then a v0.3.0 plan (not built or tagged).
+
 ## M4 session D: D7a's `secrets/get` fixed offline (#116, 2026-11-28)
 
 D7a stopped with exit 3. Nine items passed as expected. `secrets/get` on the
@@ -31,9 +69,8 @@ observed. The verdict was correct; the design wasn't (FINDINGS 2026-11-28).
   - an expired strike window leaving `prove` usable;
   - the D7d one-liner on an older scope.
 
-**Needs Daniel:** review the DECISIONS row amending V6 (pending review). Then
-D7d to D7f, D8 and D9. The strike window does not need renewing: it gates
-writes only.
+**Needs Daniel:** ~~review the DECISIONS row amending V6~~: approved
+2026-11-28. ~~D7d to D7f, D8 and D9~~: done (session D, above).
 
 ## M4 session C is complete (2026-11-28, recorded in #113)
 
