@@ -1,0 +1,104 @@
+{
+  "description": "Recorded from the lab by fns prove --live on 2026-11-28, sanitized: status and allowlisted error codes only; no request IDs, bodies or principals.",
+  "format": 1,
+  "label": "FIXTURE",
+  "results": [
+    {
+      "action": "Microsoft.KeyVault/vaults/secrets/getSecret/action",
+      "detail": "Microsoft.KeyVault/vaults/secrets/getSecret/action not listed in permissions at the scope",
+      "http_status": 200,
+      "kind": "arm-permissions",
+      "outcome": "denied",
+      "resource": "kv-crown-g455ci"
+    },
+    {
+      "action": "Microsoft.KeyVault/vaults/secrets/readMetadata/action",
+      "detail": "Microsoft.KeyVault/vaults/secrets/readMetadata/action not listed in permissions at the scope",
+      "http_status": 200,
+      "kind": "arm-permissions",
+      "outcome": "denied",
+      "resource": "kv-crown-g455ci"
+    },
+    {
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action",
+      "detail": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/add/action listed in permissions at the scope",
+      "http_status": 200,
+      "kind": "arm-permissions",
+      "outcome": "allowed",
+      "resource": "stinvoicesg455ci"
+    },
+    {
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read",
+      "detail": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read listed in permissions at the scope",
+      "http_status": 200,
+      "kind": "arm-permissions",
+      "outcome": "allowed",
+      "resource": "stinvoicesg455ci"
+    },
+    {
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write",
+      "detail": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/write listed in permissions at the scope",
+      "http_status": 200,
+      "kind": "arm-permissions",
+      "outcome": "allowed",
+      "resource": "stinvoicesg455ci"
+    },
+    {
+      "action": "Microsoft.Storage/storageAccounts/listKeys/action",
+      "detail": "Microsoft.Storage/storageAccounts/listKeys/action not listed in permissions at the scope",
+      "http_status": 200,
+      "kind": "arm-permissions",
+      "outcome": "denied",
+      "resource": "stinvoicesg455ci"
+    },
+    {
+      "action": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read",
+      "detail": "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/read not listed in permissions at the scope",
+      "http_status": 200,
+      "kind": "arm-permissions",
+      "outcome": "denied",
+      "resource": "stpayrollg455ci"
+    },
+    {
+      "action": "Microsoft.Storage/storageAccounts/listKeys/action",
+      "detail": "Microsoft.Storage/storageAccounts/listKeys/action not listed in permissions at the scope",
+      "http_status": 200,
+      "kind": "arm-permissions",
+      "outcome": "denied",
+      "resource": "stpayrollg455ci"
+    },
+    {
+      "action": "secrets/get",
+      "detail": "HTTP 403 Forbidden/ForbiddenByRbac (authorization denied)",
+      "http_status": 403,
+      "kind": "data-read",
+      "outcome": "denied",
+      "resource": "kv-crown-g455ci"
+    },
+    {
+      "action": "secrets/list",
+      "detail": "HTTP 403 Forbidden/ForbiddenByRbac (authorization denied)",
+      "http_status": 403,
+      "kind": "data-read",
+      "outcome": "denied",
+      "resource": "kv-crown-g455ci"
+    },
+    {
+      "action": "blob/read",
+      "detail": "HTTP 200",
+      "http_status": 200,
+      "kind": "data-read",
+      "outcome": "allowed",
+      "resource": "stinvoicesg455ci"
+    },
+    {
+      "action": "blob/read",
+      "detail": "HTTP 403 AuthorizationPermissionMismatch (authorization denied)",
+      "http_status": 403,
+      "kind": "data-read",
+      "outcome": "denied",
+      "resource": "stpayrollg455ci"
+    }
+  ],
+  "source": "recorded-live"
+}
