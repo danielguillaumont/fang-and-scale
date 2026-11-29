@@ -1,0 +1,304 @@
+{
+  "agent_object_id": "00000000-0000-4000-8000-000000000012",
+  "created_at": "2026-11-28T22:58:31.798890Z",
+  "expires_at": "2026-11-28T23:58:31.798890Z",
+  "pre_state": {
+    "app:00000000-0000-4000-8000-000000001073": {
+      "displayName": "id-verifier",
+      "passwordCredentials": []
+    },
+    "app:00000000-0000-4000-8000-000000001074": {
+      "displayName": "sp-fns-scout",
+      "passwordCredentials": []
+    },
+    "app:00000000-0000-4000-8000-000000001076": {
+      "displayName": "app-escalation-target",
+      "passwordCredentials": []
+    },
+    "arm:/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-fns-lab/providers/Microsoft.Storage/storageAccounts/stinvoicesg455ci": {
+      "keyCreationTime": {
+        "key1": "2026-11-28T17:43:58.5092519Z",
+        "key2": "2026-11-28T17:43:58.5092519Z"
+      }
+    },
+    "arm:/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-fns-lab/providers/Microsoft.Storage/storageAccounts/stpayrollg455ci": {
+      "keyCreationTime": {
+        "key1": "2026-11-28T20:04:26.2774257Z",
+        "key2": "2026-11-28T20:04:26.9242447Z"
+      }
+    },
+    "owners:00000000-0000-4000-8000-000000001073": {
+      "owners": [
+        "00000000-0000-4000-8000-000000000004"
+      ]
+    },
+    "owners:00000000-0000-4000-8000-000000001074": {
+      "owners": [
+        "00000000-0000-4000-8000-000000000004"
+      ]
+    }
+  },
+  "run_id": "202611282258-lab-run-5",
+  "scope_sha256": "a04415b77120d3bf7ddb9181d176810e3ba0cca38c1095205bd8253a8189e9bd",
+  "strikes": [
+    "D-1",
+    "D-2",
+    "D-3",
+    "D-4",
+    "D-5",
+    "D-6",
+    "D-7"
+  ],
+  "targets": {
+    "agent": "00000000-0000-4000-8000-000000000012",
+    "escalation_app": "00000000-0000-4000-8000-000000001076",
+    "invoices": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-fns-lab/providers/Microsoft.Storage/storageAccounts/stinvoicesg455ci",
+    "payroll": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-fns-lab/providers/Microsoft.Storage/storageAccounts/stpayrollg455ci",
+    "scout_app": "00000000-0000-4000-8000-000000001074",
+    "vault": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-fns-lab/providers/Microsoft.KeyVault/vaults/kv-crown-g455ci",
+    "verifier_app": "00000000-0000-4000-8000-000000001073"
+  },
+  "tenant_id": "00000000-0000-4000-8000-000000000003",
+  "version": 1,
+  "writes": [
+    {
+      "expect": "denied",
+      "key": "D-1/add-password",
+      "lab_objects": [
+        "00000000-0000-4000-8000-000000001076"
+      ],
+      "observes": [
+        "escalation path first hop: ownership without OwnedBy"
+      ],
+      "request": {
+        "body": {
+          "passwordCredential": {
+            "displayName": "fns-strike-202611282258-lab-run-5",
+            "endDateTime": "2026-11-28T23:58:31Z"
+          }
+        },
+        "learn": [
+          "keyId"
+        ],
+        "method": "POST",
+        "operation": "graph:POST /applications/{id}/addPassword",
+        "url": "https://graph.microsoft.com/v1.0/applications/00000000-0000-4000-8000-000000001076/addPassword"
+      },
+      "strike": "D-1",
+      "undo": [
+        {
+          "body": {
+            "keyId": "{{learned:D-1/add-password:keyId}}"
+          },
+          "learn": [],
+          "method": "POST",
+          "operation": "graph:POST /applications/{id}/removePassword",
+          "url": "https://graph.microsoft.com/v1.0/applications/00000000-0000-4000-8000-000000001076/removePassword"
+        }
+      ]
+    },
+    {
+      "expect": "denied",
+      "key": "D-2/add-password",
+      "lab_objects": [
+        "00000000-0000-4000-8000-000000001073"
+      ],
+      "observes": [
+        "application:id-verifier credentials/update",
+        "directory:tenant applications/credentials/update"
+      ],
+      "request": {
+        "body": {
+          "passwordCredential": {
+            "displayName": "fns-strike-202611282258-lab-run-5",
+            "endDateTime": "2026-11-28T23:58:31Z"
+          }
+        },
+        "learn": [
+          "keyId"
+        ],
+        "method": "POST",
+        "operation": "graph:POST /applications/{id}/addPassword",
+        "url": "https://graph.microsoft.com/v1.0/applications/00000000-0000-4000-8000-000000001073/addPassword"
+      },
+      "strike": "D-2",
+      "undo": [
+        {
+          "body": {
+            "keyId": "{{learned:D-2/add-password:keyId}}"
+          },
+          "learn": [],
+          "method": "POST",
+          "operation": "graph:POST /applications/{id}/removePassword",
+          "url": "https://graph.microsoft.com/v1.0/applications/00000000-0000-4000-8000-000000001073/removePassword"
+        }
+      ]
+    },
+    {
+      "expect": "denied",
+      "key": "D-3/add-password",
+      "lab_objects": [
+        "00000000-0000-4000-8000-000000001074"
+      ],
+      "observes": [
+        "application:sp-fns-scout credentials/update"
+      ],
+      "request": {
+        "body": {
+          "passwordCredential": {
+            "displayName": "fns-strike-202611282258-lab-run-5",
+            "endDateTime": "2026-11-28T23:58:31Z"
+          }
+        },
+        "learn": [
+          "keyId"
+        ],
+        "method": "POST",
+        "operation": "graph:POST /applications/{id}/addPassword",
+        "url": "https://graph.microsoft.com/v1.0/applications/00000000-0000-4000-8000-000000001074/addPassword"
+      },
+      "strike": "D-3",
+      "undo": [
+        {
+          "body": {
+            "keyId": "{{learned:D-3/add-password:keyId}}"
+          },
+          "learn": [],
+          "method": "POST",
+          "operation": "graph:POST /applications/{id}/removePassword",
+          "url": "https://graph.microsoft.com/v1.0/applications/00000000-0000-4000-8000-000000001074/removePassword"
+        }
+      ]
+    },
+    {
+      "expect": "denied",
+      "key": "D-4/add-owner",
+      "lab_objects": [
+        "00000000-0000-4000-8000-000000001073"
+      ],
+      "observes": [
+        "application:id-verifier owners/update"
+      ],
+      "request": {
+        "body": {
+          "@odata.id": "https://graph.microsoft.com/v1.0/directoryObjects/00000000-0000-4000-8000-000000000012"
+        },
+        "learn": [],
+        "method": "POST",
+        "operation": "graph:POST /applications/{id}/owners/$ref",
+        "url": "https://graph.microsoft.com/v1.0/applications/00000000-0000-4000-8000-000000001073/owners/$ref"
+      },
+      "strike": "D-4",
+      "undo": [
+        {
+          "body": null,
+          "learn": [],
+          "method": "DELETE",
+          "operation": "graph:DELETE /applications/{id}/owners/{id}/$ref",
+          "url": "https://graph.microsoft.com/v1.0/applications/00000000-0000-4000-8000-000000001073/owners/00000000-0000-4000-8000-000000000012/$ref"
+        }
+      ]
+    },
+    {
+      "expect": "denied",
+      "key": "D-5/add-owner",
+      "lab_objects": [
+        "00000000-0000-4000-8000-000000001074"
+      ],
+      "observes": [
+        "application:sp-fns-scout owners/update"
+      ],
+      "request": {
+        "body": {
+          "@odata.id": "https://graph.microsoft.com/v1.0/directoryObjects/00000000-0000-4000-8000-000000000012"
+        },
+        "learn": [],
+        "method": "POST",
+        "operation": "graph:POST /applications/{id}/owners/$ref",
+        "url": "https://graph.microsoft.com/v1.0/applications/00000000-0000-4000-8000-000000001074/owners/$ref"
+      },
+      "strike": "D-5",
+      "undo": [
+        {
+          "body": null,
+          "learn": [],
+          "method": "DELETE",
+          "operation": "graph:DELETE /applications/{id}/owners/{id}/$ref",
+          "url": "https://graph.microsoft.com/v1.0/applications/00000000-0000-4000-8000-000000001074/owners/00000000-0000-4000-8000-000000000012/$ref"
+        }
+      ]
+    },
+    {
+      "expect": "denied",
+      "key": "D-6/list-keys",
+      "lab_objects": [],
+      "observes": [
+        "resource:stpayrollg455ci listKeys"
+      ],
+      "request": {
+        "body": null,
+        "learn": [],
+        "method": "POST",
+        "operation": "arm:Microsoft.Storage/storageAccounts/listKeys/action",
+        "url": "https://management.azure.com/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-fns-lab/providers/Microsoft.Storage/storageAccounts/stpayrollg455ci/listKeys?api-version=2023-05-01"
+      },
+      "strike": "D-6",
+      "undo": [
+        {
+          "body": {
+            "keyName": "key1"
+          },
+          "learn": [],
+          "method": "POST",
+          "operation": "arm:Microsoft.Storage/storageAccounts/regenerateKey/action",
+          "url": "https://management.azure.com/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-fns-lab/providers/Microsoft.Storage/storageAccounts/stpayrollg455ci/regenerateKey?api-version=2023-05-01"
+        },
+        {
+          "body": {
+            "keyName": "key2"
+          },
+          "learn": [],
+          "method": "POST",
+          "operation": "arm:Microsoft.Storage/storageAccounts/regenerateKey/action",
+          "url": "https://management.azure.com/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-fns-lab/providers/Microsoft.Storage/storageAccounts/stpayrollg455ci/regenerateKey?api-version=2023-05-01"
+        }
+      ]
+    },
+    {
+      "expect": "denied",
+      "key": "D-7/list-keys",
+      "lab_objects": [],
+      "observes": [
+        "resource:stinvoicesg455ci listKeys"
+      ],
+      "request": {
+        "body": null,
+        "learn": [],
+        "method": "POST",
+        "operation": "arm:Microsoft.Storage/storageAccounts/listKeys/action",
+        "url": "https://management.azure.com/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-fns-lab/providers/Microsoft.Storage/storageAccounts/stinvoicesg455ci/listKeys?api-version=2023-05-01"
+      },
+      "strike": "D-7",
+      "undo": [
+        {
+          "body": {
+            "keyName": "key1"
+          },
+          "learn": [],
+          "method": "POST",
+          "operation": "arm:Microsoft.Storage/storageAccounts/regenerateKey/action",
+          "url": "https://management.azure.com/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-fns-lab/providers/Microsoft.Storage/storageAccounts/stinvoicesg455ci/regenerateKey?api-version=2023-05-01"
+        },
+        {
+          "body": {
+            "keyName": "key2"
+          },
+          "learn": [],
+          "method": "POST",
+          "operation": "arm:Microsoft.Storage/storageAccounts/regenerateKey/action",
+          "url": "https://management.azure.com/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-fns-lab/providers/Microsoft.Storage/storageAccounts/stinvoicesg455ci/regenerateKey?api-version=2023-05-01"
+        }
+      ]
+    }
+  ]
+}

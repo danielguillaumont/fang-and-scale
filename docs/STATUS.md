@@ -26,17 +26,33 @@ FINDINGS 2026-11-28):
 4. **Detect:** all four K5 strikes fired their rules in session C, plus the
    sign-in rule, each with its latency (FINDINGS 2026-11-28).
 
-**Met:** all four items, live. **Still open from the same plan:** replaying
-`lab-run-4` and `lab-run-5` as regression tests ("each live run is recorded,
-sanitized and committed as a fixture ... and replayed as a regression test").
-`lab-run-4` is committed (#114) and `lab-run-5` goes in its own PR. Neither is
-replayed by a test yet; that is proposed for v0.3.0.
+**Met:** all four items, live. The plan's last clause ("each live run is
+recorded, sanitized and committed as a fixture ... and replayed as a
+regression test") is closed offline once #120 and the `lab-run-5` replay PR
+merge:
+
+- `tests/fixtures/test_lab_run_4.py` (#120): session A's baseline scout; the
+  digest, counts, the optional collectors and PIM evidence.
+- `tests/fixtures/test_lab_run_5.py`: session B's recorded contract gives 11
+  critical reachable on session A's snapshot and 0 on D4a's; `harden` on
+  session A's snapshot proposes D2's two removals (the diff was byte for byte
+  session D's `harden.diff`, checked locally); D7's probes and D6's strike run
+  replayed. As replayed (FIXTURE) the strike evidence is context only, exit 3.
+  With the verifier's inputs relabelled LIVE in memory: with the strikes, 10
+  `pass`, the 3 accepted `inconclusive`, exit 0 (D7); without them, six items
+  `inconclusive` (the four application items and both `listKeys`), exit 3.
 
 **DECISIONS:** #116's V6 amendment is approved (2026-11-28), with an owner-review
-row. Still pending review: incident grouping for the detection rules.
+row. Approved 2026-11-28 (owner decision): the no-real-IDs scan's `key` check
+allows exactly the strike engine's twelve write keys. Still pending review:
+incident grouping for the detection rules, and the `lab-run-5` replay's
+in-memory LIVE relabel (the method; committing and checking both ways is
+approved).
 
-**Next:** the `lab-run-5` fixture PR, the CodeQL alert in
-`tests/prove/test_live_probes.py`, then a v0.3.0 plan (not built or tagged).
+**Next:** merge #120 (lab-run-4 replay), then the `lab-run-5` replay PR (it
+is stacked on #120), and #121 (the #110 CHANGELOG entry). Then v0.3.0 prep:
+bump the version, date the CHANGELOG, `scripts/release_check.py`; Daniel
+tags. LV-15 and incident grouping do not block it.
 
 ## M4 session D: D7a's `secrets/get` fixed offline (#116, 2026-11-28)
 

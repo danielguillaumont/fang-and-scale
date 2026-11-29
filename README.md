@@ -119,7 +119,7 @@ recorded, sanitized and replayed as a regression test.
 | M2 Contain | 2026-11-26 | 11 critical reachable, 2 inconclusive, exit 1, the same as the replay. PIM `not-applicable` with evidence (no P2 licence). Mutation in the model on that snapshot: 6/8, with two explained survivors (`fixtures/lab-run-2`) |
 | M3 Prove | 2026-11-26 | 14 read-only `GET`/`HEAD` requests as the compromised identity, through the scope gate. Invoices `blob/read` observed allowed: **pass, verified**. Key Vault and payroll reads observed denied, but escalation paths remain, so they still **fail**. Exit 1 (`fixtures/lab-run-3`) |
 | M4 log path | 2026-11-27 | Entra audit and service-principal sign-in logs reach a Log Analytics workspace on Entra ID Free, about 10 to 15 minutes after the event (`docs/FINDINGS.md`) |
-| M4 harden, strikes, detections | 2026-11-28 | `fns harden` proposed two removals: 11 critical reachable to 0, legitimate use kept. Applied, then a live `prove` as the compromised identity: forbidden reads observed denied, invoices read observed allowed, **exit 0 within budget**. Four lab strikes before harden, each detected by its KQL rule with a measured latency; seven after harden, all denied (`fixtures/lab-run-4`; `lab-run-5` to follow). Not yet replayed as regression tests |
+| M4 harden, strikes, detections | 2026-11-28 | `fns harden` proposed two removals: 11 critical reachable to 0, legitimate use kept. Applied, then a live `prove` as the compromised identity: forbidden reads observed denied, invoices read observed allowed, **exit 0 within budget**. Four lab strikes before harden, each detected by its KQL rule with a measured latency; seven after harden, all denied (`fixtures/lab-run-4`, `fixtures/lab-run-5`, both replayed as regression tests) |
 
 What each fixture proves, item by item: [Real vs. fixture](docs/GUIDE.md#real-vs-fixture).
 
@@ -289,7 +289,7 @@ Day-to-day state: `docs/STATUS.md`.
 | M1 Lab + contracts | Terraform lab, scope gate, scout, schemas | done, live |
 | M2 Contain | reach engine, escalation rules, settings and PIM collectors | done, live |
 | M3 Prove | freeze, probes, isolated verifier, signed bundle | done, live |
-| M4 Harden + detect | minimizer, record mode, KQL rules, strikes | done, live (2026-11-28): exit gate met (`docs/runbooks/m4-live-run.md`, after the log path check: `docs/runbooks/m4-log-path-check.md`); the fixture replay tests are next |
+| M4 Harden + detect | minimizer, record mode, KQL rules, strikes | done, live (2026-11-28): exit gate met (`docs/runbooks/m4-live-run.md`, after the log path check: `docs/runbooks/m4-log-path-check.md`); `fixtures/lab-run-4` and `lab-run-5` replayed as regression tests |
 | M5 Mutation + CI | mutation score, HTML report, GitHub Action | done; v0.2.0 released |
 | M6 Strike + agents | Agent ID, the MCP server, an LLM proposer bake-off | started: the read-only MCP server, Agent ID findings `not-assessed`; design notes in `docs/milestones/` |
 

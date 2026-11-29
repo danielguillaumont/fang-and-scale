@@ -26,10 +26,25 @@ SCANNED_FILES = [ROOT / "scope.example.yaml"]
 SECRET_KEY_RE = re.compile(
     r'"(secretText|clientSecret|client_secret|password|access_token|refresh_token)"\s*:\s*"(?!REDACTED)'
 )
-CREDENTIAL_FIELD_RE = re.compile(r'"(key|customKeyIdentifier|hint)"\s*:\s*"(?!REDACTED")')
+STRIKE_WRITE_KEYS = (
+    r"(?:S1/list-keys|S2/vault-tag|S3/add-password|S4/token|S4/assign"
+    r"|D-[1-3]/add-password|D-[45]/add-owner|D-[67]/list-keys)"
+)
+"""Every write key the strike engine plans, exactly (``fns.strike.strikes``). They are
+the ``key`` field of a strike ``plan.json`` and ``strike-run.json``, not credentials.
+A new strike must be added here deliberately: see
+``test_every_write_key_the_strike_engine_plans_is_allowlisted``."""
+CREDENTIAL_FIELD_RE = re.compile(
+    r'"(?:(?:customKeyIdentifier|hint)"\s*:\s*"(?!REDACTED")'
+    rf'|key"\s*:\s*"(?!REDACTED"|{STRIKE_WRITE_KEYS}"))'
+)
 """Fields of a Graph keyCredential/passwordCredential the recorder redacts
 (``fns.fixtures.sanitize.REDACT_KEYS``). The lab scope reads credential metadata
-since 2026-11-28, so M4 session A's A4b relies on this scan (LV-1)."""
+since 2026-11-28, so M4 session A's A4b relies on this scan (LV-1).
+
+``key`` may also be a whole strike write key from :data:`STRIKE_WRITE_KEYS`, and
+nothing else (Daniel's decision, 2026-11-28). ``hint`` and ``customKeyIdentifier``
+are unchanged."""
 
 
 def _files() -> list[Path]:
@@ -75,6 +90,70 @@ def test_the_credential_field_scan_catches_an_unredacted_value() -> None:
         assert not CREDENTIAL_FIELD_RE.search(f'{{"{field}": "REDACTED"}}'), field
         assert not CREDENTIAL_FIELD_RE.search(f'{{"{field}": null}}'), field
     assert CREDENTIAL_FIELD_RE.search('{"hint": "REDACTEDabc"}')
+
+
+ENGINE_WRITE_KEYS = frozenset(
+    {
+        "S1/list-keys",
+        "S2/vault-tag",
+        "S3/add-password",
+        "S4/token",
+        "S4/assign",
+        "D-1/add-password",
+        "D-2/add-password",
+        "D-3/add-password",
+        "D-4/add-owner",
+        "D-5/add-owner",
+        "D-6/list-keys",
+        "D-7/list-keys",
+    }
+)
+
+
+def test_only_an_exact_strike_write_key_is_not_a_credential() -> None:
+    for key in sorted(ENGINE_WRITE_KEYS):
+        assert re.fullmatch(STRIKE_WRITE_KEYS, key), key
+        assert not CREDENTIAL_FIELD_RE.search(f'{{"key": "{key}"}}'), key
+    for value in (
+        "D-1/MIICxjCCAa4gAwIBAgIQ",  # base64 after a valid strike prefix
+        "S5/abc",  # not a strike
+        "D-8/list-keys",
+        "D-1/add-password/MIIC",  # a valid key with more after it
+        "D-1/add-passwordMIIC",
+        "D-1/abcdef0123456789",  # a valid prefix, a random lowercase suffix
+        "D-4/add-password",  # a real action, not that strike's
+        "D-1/add-owner",
+        "S4/list-keys",
+        "x D-1/add-password",
+    ):
+        assert CREDENTIAL_FIELD_RE.search(f'{{"key": "{value}"}}'), value
+    for field in ("hint", "customKeyIdentifier"):  # unchanged: no allowlist
+        assert CREDENTIAL_FIELD_RE.search(f'{{"{field}": "D-1/add-password"}}'), field
+
+
+def test_every_write_key_the_strike_engine_plans_is_allowlisted() -> None:
+    """Plans every strike the engine knows on the fake lab (D-steps after harden). A new
+    strike, or a renamed write, fails here until :data:`STRIKE_WRITE_KEYS` and
+    :data:`ENGINE_WRITE_KEYS` are updated on purpose."""
+    from typing import get_args
+
+    from fns.strike.plan import AFTER_HARDEN, BEFORE_HARDEN, StrikeId
+    from fns.strike.strikes import build_plan
+    from tests.factories import NOW
+    from tests.scope.writekit import TARGETS_D7, strike_dict
+    from tests.strike.faketenant import SCOPE_SHA, Lab, manifest
+
+    assert set(get_args(StrikeId)) == {*BEFORE_HARDEN, *AFTER_HARDEN}
+    before = Lab()
+    hardened = Lab(m=manifest(strike=strike_dict(targets=TARGETS_D7)))
+    hardened.tenant.hardened = True
+    keys: set[str] = set()
+    for lab, strikes in ((before, BEFORE_HARDEN), (hardened, AFTER_HARDEN)):
+        plan = build_plan(strikes, lab.m, SCOPE_SHA, lab.reader(), NOW, run_id="202611281200-scan")
+        assert set(plan.strikes) == set(strikes)
+        keys |= {w.key for w in plan.writes}
+    assert keys == ENGINE_WRITE_KEYS
+    assert all(re.fullmatch(STRIKE_WRITE_KEYS, k) for k in keys)
 
 
 def test_idmap_files_are_gitignored() -> None:

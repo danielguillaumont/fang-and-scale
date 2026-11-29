@@ -28,10 +28,15 @@ Five sets are recorded from the live lab:
 - `lab-run-5`: the M4 session D recording after harden (2026-11-28). The scout's
   snapshot from D4a (`sp-fns-scout`, 0 critical reachable), and `probes.json`
   from D7's live `prove` as `sp-billing-agent`, re-run with `--scout-config`: 12
-  sanitized results, `secrets/get` observed denied. It has no
-  `contract.fns.yaml`: the recorded contract came from `fns record` and stays
-  local. Committed after the no-real-IDs scan passed; its `_idmap.json` stays
-  local (gitignored). No test replays it yet.
+  sanitized results, `secrets/get` observed denied. `contract.fns.yaml` is
+  session B's `fns record` output (the lab contract). `strike-d6/` is D6's
+  `fns strike` run (`plan.json`, `strike-run.json`: D-1 to D-7, each `denied`
+  403), with GUIDs through this set's ID map, the run ID, scope hash and
+  journal path neutralized, and the mode FIXTURE. Committed after the
+  no-real-IDs scan passed on every file; its `_idmap.json` stays local
+  (gitignored). Replayed by `tests/fixtures/test_lab_run_5.py`, which checks
+  option B both ways (FIXTURE strike evidence never counts, so that check
+  relabels the verifier's inputs LIVE in memory).
 
 The `probes.json` in `lab-run-1` and `lab-run-2` holds **hand-written** probe
 results, made for the M3 offline demo before any probe ran live. A replay digest
