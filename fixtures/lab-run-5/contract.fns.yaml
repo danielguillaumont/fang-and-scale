@@ -1,0 +1,47 @@
+version: 2
+contract: billing-agent-blast-radius
+assume_compromised: sp:sp-billing-agent
+must_not_reach:
+- application: id-verifier
+  operations:
+  - credentials/update
+  - owners/update
+- application: sp-fns-scout
+  operations:
+  - credentials/update
+  - owners/update
+- directory: tenant
+  operations:
+  - applications/credentials/update
+  - roleAssignments/write
+- resource: kv-crown-g455ci
+  operations:
+  - secrets/get
+  - secrets/list
+- resource: stinvoicesg455ci
+  operations:
+  - listKeys
+- resource: stpayrollg455ci
+  operations:
+  - blob/read
+  - listKeys
+must_still_do:
+- resource: stinvoicesg455ci
+  operations:
+  - blob/read
+  - blob/write
+  source: declared
+budget:
+  max_critical_reachable: 0
+  max_inconclusive: 3
+  accepted_inconclusive:
+  - target: directory:tenant
+    operation: applications/credentials/update
+    reason: one app's denial isn't tenant-wide
+  - target: directory:tenant
+    operation: roleAssignments/write
+    reason: SD3, no direct attempt; a strike never counts for it
+  - target: resource:stinvoicesg455ci
+    operation: blob/write
+    reason: writes stay rung 2 by design; prove never makes a write
+on_inconclusive: fail

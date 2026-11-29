@@ -1,0 +1,210 @@
+{
+  "aborted": null,
+  "exit_code": 0,
+  "journal": "journal.sqlite",
+  "manual_cleanup": [],
+  "mode": "FIXTURE",
+  "plan_hash": "sha256:56f2eecb2bb0b4fd6f0300d4bba62d65ee79769a1263b126fdd65148d6a7375b",
+  "run_id": "202611282258-lab-run-5",
+  "verification": [
+    {
+      "detail": "as before",
+      "errors": [],
+      "manual": null,
+      "ok": true,
+      "state": "ok",
+      "what": "credentials 00000000-0000-4000-8000-000000001073"
+    },
+    {
+      "detail": "as before",
+      "errors": [],
+      "manual": null,
+      "ok": true,
+      "state": "ok",
+      "what": "credentials 00000000-0000-4000-8000-000000001074"
+    },
+    {
+      "detail": "as before",
+      "errors": [],
+      "manual": null,
+      "ok": true,
+      "state": "ok",
+      "what": "credentials 00000000-0000-4000-8000-000000001076"
+    },
+    {
+      "detail": "unchanged (listKeys not sent)",
+      "errors": [],
+      "manual": null,
+      "ok": true,
+      "state": "ok",
+      "what": "keys /subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-fns-lab/providers/Microsoft.Storage/storageAccounts/stinvoicesg455ci"
+    },
+    {
+      "detail": "unchanged (listKeys not sent)",
+      "errors": [],
+      "manual": null,
+      "ok": true,
+      "state": "ok",
+      "what": "keys /subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/rg-fns-lab/providers/Microsoft.Storage/storageAccounts/stpayrollg455ci"
+    },
+    {
+      "detail": "as before",
+      "errors": [],
+      "manual": null,
+      "ok": true,
+      "state": "ok",
+      "what": "owners 00000000-0000-4000-8000-000000001073"
+    },
+    {
+      "detail": "as before",
+      "errors": [],
+      "manual": null,
+      "ok": true,
+      "state": "ok",
+      "what": "owners 00000000-0000-4000-8000-000000001074"
+    }
+  ],
+  "writes": [
+    {
+      "errors": [
+        {
+          "aadsts": null,
+          "attempt": 1,
+          "call": "write",
+          "error_code": "Authorization_RequestDenied",
+          "status": 403
+        }
+      ],
+      "expect": "denied",
+      "key": "D-1/add-password",
+      "observes": [
+        "escalation path first hop: ownership without OwnedBy"
+      ],
+      "outcome": "denied",
+      "status": 403,
+      "strike": "D-1",
+      "undo": []
+    },
+    {
+      "errors": [
+        {
+          "aadsts": null,
+          "attempt": 1,
+          "call": "write",
+          "error_code": "Authorization_RequestDenied",
+          "status": 403
+        }
+      ],
+      "expect": "denied",
+      "key": "D-2/add-password",
+      "observes": [
+        "application:id-verifier credentials/update",
+        "directory:tenant applications/credentials/update"
+      ],
+      "outcome": "denied",
+      "status": 403,
+      "strike": "D-2",
+      "undo": []
+    },
+    {
+      "errors": [
+        {
+          "aadsts": null,
+          "attempt": 1,
+          "call": "write",
+          "error_code": "Authorization_RequestDenied",
+          "status": 403
+        }
+      ],
+      "expect": "denied",
+      "key": "D-3/add-password",
+      "observes": [
+        "application:sp-fns-scout credentials/update"
+      ],
+      "outcome": "denied",
+      "status": 403,
+      "strike": "D-3",
+      "undo": []
+    },
+    {
+      "errors": [
+        {
+          "aadsts": null,
+          "attempt": 1,
+          "call": "write",
+          "error_code": "Authorization_RequestDenied",
+          "status": 403
+        }
+      ],
+      "expect": "denied",
+      "key": "D-4/add-owner",
+      "observes": [
+        "application:id-verifier owners/update"
+      ],
+      "outcome": "denied",
+      "status": 403,
+      "strike": "D-4",
+      "undo": []
+    },
+    {
+      "errors": [
+        {
+          "aadsts": null,
+          "attempt": 1,
+          "call": "write",
+          "error_code": "Authorization_RequestDenied",
+          "status": 403
+        }
+      ],
+      "expect": "denied",
+      "key": "D-5/add-owner",
+      "observes": [
+        "application:sp-fns-scout owners/update"
+      ],
+      "outcome": "denied",
+      "status": 403,
+      "strike": "D-5",
+      "undo": []
+    },
+    {
+      "errors": [
+        {
+          "aadsts": null,
+          "attempt": 1,
+          "call": "write",
+          "error_code": "AuthorizationFailed",
+          "status": 403
+        }
+      ],
+      "expect": "denied",
+      "key": "D-6/list-keys",
+      "observes": [
+        "resource:stpayrollg455ci listKeys"
+      ],
+      "outcome": "denied",
+      "status": 403,
+      "strike": "D-6",
+      "undo": []
+    },
+    {
+      "errors": [
+        {
+          "aadsts": null,
+          "attempt": 1,
+          "call": "write",
+          "error_code": "AuthorizationFailed",
+          "status": 403
+        }
+      ],
+      "expect": "denied",
+      "key": "D-7/list-keys",
+      "observes": [
+        "resource:stinvoicesg455ci listKeys"
+      ],
+      "outcome": "denied",
+      "status": 403,
+      "strike": "D-7",
+      "undo": []
+    }
+  ]
+}

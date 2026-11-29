@@ -14,6 +14,13 @@ version may change file formats; each change is listed here.
   probe still runs after harden removes the agent's control-plane read. The
   `GET` itself stays the agent's. The lab scope lists the read for `scout`
   (M4 session D, #116).
+- Recorded M4 lab runs, replayed as regression tests: `fixtures/lab-run-4`
+  (session A's baseline scout) and `fixtures/lab-run-5` (session D after
+  harden: the snapshot, the probes, the recorded contract and the D6 strike
+  run). The `lab-run-5` replay pins `harden`'s two removals and option B both
+  ways: FIXTURE strike evidence never counts, and with the inputs relabelled
+  LIVE in memory the strikes give D7's exit 0 and their absence six
+  `inconclusive` items (#114, #118, #120).
 
 ### Changed
 

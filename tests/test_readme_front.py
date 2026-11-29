@@ -81,13 +81,17 @@ def test_the_badges_point_at_real_workflows() -> None:
 
 
 def test_the_proven_live_table_records_m4_without_overclaiming() -> None:
-    """M4 ran live on 2026-11-28 (session D, exit gate met). Its row must keep saying
-    what is not done yet: lab-run-4 and lab-run-5 are not replayed by a test."""
+    """M4 ran live on 2026-11-28 (session D, exit gate met). Its row may say the
+    recordings are replayed only while the replay tests exist."""
     section = README.split("## Proven live", 1)[1].split("\n## ", 1)[0]
     (row,) = [ln for ln in section.splitlines() if ln.startswith("| M4 harden, strikes")]
     assert row.startswith("| M4 harden, strikes, detections | 2026-11-28 | ")
     assert "**exit 0 within budget**" in row
-    assert "Not yet replayed as regression tests" in row
+    assert "both replayed as regression tests" in row
+    assert "Not yet replayed" not in row
+    for n in (4, 5):
+        assert f"fixtures/lab-run-{n}" in row
+        assert (ROOT / "tests" / "fixtures" / f"test_lab_run_{n}.py").is_file()
     assert "pending" not in row
     for date in ("2026-11-26", "2026-11-27", "2026-11-28"):
         assert date in section
