@@ -6,8 +6,8 @@
 # scout run wrote; docs/ACTION.md, "Your own tenant").
 #
 # Pin the action to the full commit SHA of a release tag, with the tag in a
-# comment, like every other action here. v0.2.0 is the first release with
-# `fixture` and `contain-json`.
+# comment, like every other action here. v0.3.0 is the latest release; v0.2.0
+# was the first with `fixture` and `contain-json`.
 name: blast-radius
 
 on:
@@ -25,7 +25,7 @@ jobs:
         with:
           persist-credentials: false
       - id: fns
-        uses: danielguillaumont/fang-and-scale@f35f1377c290a1e74d509b143b34b822c3ed93da # v0.2.0
+        uses: danielguillaumont/fang-and-scale@e0130cedf8dcd7538a520f3707e7845587afc153 # v0.3.0
         with:
           fixture: bundled
           fail-on-contract: "false"

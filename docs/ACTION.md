@@ -21,7 +21,7 @@ workflow. It replays the bundled FIXTURE tenant, so it runs with no Azure login:
 
 ```yaml
 - id: fns
-  uses: danielguillaumont/fang-and-scale@f35f1377c290a1e74d509b143b34b822c3ed93da # v0.2.0
+  uses: danielguillaumont/fang-and-scale@e0130cedf8dcd7538a520f3707e7845587afc153 # v0.3.0
   with:
     fixture: bundled
     fail-on-contract: "false"
@@ -39,7 +39,7 @@ identity and a scope, and that belongs in a job you control (see the
 [guide](GUIDE.md)). Pass what it wrote:
 
 ```yaml
-- uses: danielguillaumont/fang-and-scale@f35f1377c290a1e74d509b143b34b822c3ed93da # v0.2.0
+- uses: danielguillaumont/fang-and-scale@e0130cedf8dcd7538a520f3707e7845587afc153 # v0.3.0
   with:
     contract: contracts/billing-agent.fns.yaml
     snapshot: .fns/snapshots/<digest>.json
@@ -85,8 +85,10 @@ identity and a scope, and that belongs in a job you control (see the
 ## Pinning
 
 Pin the action to the full commit SHA of a release tag, with the tag in a
-comment, as `actions/checkout` is pinned above. v0.2.0 is
-`f35f1377c290a1e74d509b143b34b822c3ed93da` and has every input and output above.
+comment, as `actions/checkout` is pinned above. v0.3.0 is
+`e0130cedf8dcd7538a520f3707e7845587afc153` and has every input and output above;
+`action.yml` is unchanged since v0.2.0, which is
+`f35f1377c290a1e74d509b143b34b822c3ed93da`.
 v0.1.0 is `0ddfa34f62a8f94a374150664957c962be7a4fa2`; it has every input except
 `fixture`, and every output except `contain-json`. Dependabot's
 `github-actions` ecosystem updates such pins.

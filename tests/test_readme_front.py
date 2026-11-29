@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 README = (ROOT / "README.md").read_text(encoding="utf-8")
-PUBLISHED = "0.2.0"
+PUBLISHED = "0.3.0"
 """The newest published release. Not the package version: during a release's prep
 the README keeps pointing at the last published one (DECISIONS, 2026-11-28)."""
 _spec = importlib.util.spec_from_file_location(
@@ -75,26 +75,57 @@ def test_the_badges_point_at_real_workflows() -> None:
     assert badges == ["ci.yml", "codeql.yml"]
     for name in badges:
         assert (ROOT / ".github" / "workflows" / name).is_file(), name
-    head = README.split("## Why", 1)[0]
+    head = README.split("\n## ", 1)[0]  # the badges, the pitch and the notice
     for needed in ("release", "license", "python-3.12", "attested"):
         assert needed in head, needed
 
 
-def test_the_proven_live_table_records_m4_without_overclaiming() -> None:
-    """M4 ran live on 2026-11-28 (session D, exit gate met). Its row may say the
-    recordings are replayed only while the replay tests exist."""
-    section = README.split("## Proven live", 1)[1].split("\n## ", 1)[0]
-    (row,) = [ln for ln in section.splitlines() if ln.startswith("| M4 harden, strikes")]
-    assert row.startswith("| M4 harden, strikes, detections | 2026-11-28 | ")
-    assert "**exit 0 within budget**" in row
-    assert "both replayed as regression tests" in row
-    assert "Not yet replayed" not in row
+PROVEN_LIVE = {
+    "Contain, before the fix": ("**11 critical findings**", "11 forbidden operations"),
+    "S4, the escalation, run live": ("(201)", "Undone (204)", "read-only scout"),
+    "Harden": ("**2 grants removed**", "`Application.ReadWrite.OwnedBy`", "to **0**", "2 of 2"),
+    "Strikes after the fix": ("**7 of 7**", "D-1 to D-7", "403"),
+    "Prove": ("**10 `pass`, 3 accepted `inconclusive`, exit 0**", "within budget"),
+    "Detect": ("**all 5 strike types**", "one observation each"),
+}
+"""Each row's claims, as recorded in docs/FINDINGS.md and docs/STATUS.md (2026-11-28)."""
+
+
+def test_the_proven_live_table_states_m4_with_its_evidence() -> None:
+    """M4 ran live on 2026-11-28 (session D, exit gate met). Every row is a recorded
+    result, the section points at the evidence, and it may say the recordings are
+    replayed only while the replay tests exist."""
+    assert README.index("## Proven live (M4, 2026-11-28)") < README.index("## Try it in 2 minutes")
+    section = README.split("## Proven live (M4, 2026-11-28)", 1)[1].split("\n## ", 1)[0]
+    rows = {
+        ln.split(" | ")[0].removeprefix("| "): ln
+        for ln in section.splitlines()
+        if ln.startswith("| ") and not ln.startswith(("| ---", "| Step "))
+    }
+    assert set(rows) == set(PROVEN_LIVE)
+    for step, claims in PROVEN_LIVE.items():
+        for claim in claims:
+            assert claim in rows[step], (step, claim)
+    assert "[FINDINGS](docs/FINDINGS.md)" in section and "[STATUS](docs/STATUS.md)" in section
+    flat = " ".join(section.split())
+    assert "replayed as regression tests (`fixtures/lab-run-4`, `fixtures/lab-run-5`)" in flat
     for n in (4, 5):
-        assert f"fixtures/lab-run-{n}" in row
         assert (ROOT / "tests" / "fixtures" / f"test_lab_run_{n}.py").is_file()
-    assert "pending" not in row
-    for date in ("2026-11-26", "2026-11-27", "2026-11-28"):
+    for date in ("2026-11-26", "2026-11-27"):  # 2026-11-28 is in the heading
         assert date in section
+    for overclaim in ("pending", "Not yet replayed", "production", "customer"):
+        assert overclaim not in section, overclaim
+
+
+def test_the_top_is_a_pitch_and_three_steps() -> None:
+    head = README.split("\n## ", 1)[0]
+    assert "**Unit tests for breach blast radius in Microsoft Entra ID and Azure.**" in head
+    steps = [ln for ln in head.splitlines() if ln.startswith("- **")]
+    assert [s.split(":**", 1)[0] for s in steps] == [
+        "- **Scout, then contain",
+        "- **Harden",
+        "- **Prove",
+    ]
 
 
 def test_no_stale_release_claim_is_left() -> None:
@@ -107,7 +138,7 @@ def test_no_stale_release_claim_is_left() -> None:
 
 
 def test_the_release_verification_matches_the_release_files() -> None:
-    section = README.split("## Install and verify the release", 1)[1].split("\n## ", 1)[0]
+    section = README.split("## Try it in 2 minutes", 1)[1].split("\n## ", 1)[0]
     wheel = f"fang_and_scale-{PUBLISHED}-py3-none-any.whl"
     download = f'gh release download v{PUBLISHED} -R danielguillaumont/fang-and-scale -p "*.whl"'
     assert f"{download} -D fns-{PUBLISHED}" in section

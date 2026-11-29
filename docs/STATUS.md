@@ -1,19 +1,45 @@
 # Status
 
-## v0.3.0 is prepared, not tagged (#123, 2026-11-28)
+## Pick up here (2026-11-28)
+
+**State:** v0.3.0 is released (Latest); `gh attestation verify` passes on its wheel.
+Daniel tore the lab down on 2026-11-28: no Azure or Entra resources exist, so
+nothing live runs until it is rebuilt. M1 to M4 are done live, and every lab
+recording is replayed in CI. `lab/` on `main` is the pre-harden lab.
+
+**Restart live work:** `docs/runbooks/m4-preflight.md`, then
+`docs/runbooks/m4-live-run.md` in order: session A (rebuild, baseline scout), B
+(monitoring, legitimate use, `fns record`; logs can take a day), C (strikes S1 to
+S4, detections), D (harden, apply, D-1 to D-7, live `prove`), then Teardown.
+Earlier runbooks: `m1-live-run.md` to `m3-live-run.md`, `m4-log-path-check.md`.
+
+**Open, in priority order:**
+
+1. LV-15: the Action from another repository, pinned to v0.3.0; no lab needed
+   (`docs/runbooks/live-validation-backlog.md`).
+2. Incident grouping for the detection rules (DECISIONS, pending review): needs a
+   live check in a rebuilt lab (session C, C6) before any rule changes.
+3. Pending review: how v0.3.0 was prepared (#123); this re-pin and README (#124).
+4. Bug, not fixed: `fns demo prove` exits 2 (`StepConflictError`) in a directory
+   whose `.fns/journal.sqlite` holds a demo run from an older version.
+5. The rest of the live backlog (LV-3, LV-5 to LV-8, LV-10, LV-14), then M6.
+
+## v0.3.0 is released (#123 prepared it, #124 re-pinned, 2026-11-28)
 
 Version 0.3.0 in `pyproject.toml` and `uv.lock`; `CHANGELOG.md` folds
 "Unreleased" (#108 to #123) into `## [0.3.0] - 2026-11-28` with a "Not in 0.3.0"
 list; `docs/QUICKSTART.md` installs `@v0.3.0`; the sample report's footer says
 `fns 0.3.0`. `scripts/release_check.py v0.3.0` passes. The README stays on
 v0.2.0 and the action stays pinned to v0.2.0's commit until v0.3.0 exists.
-**Nothing is tagged.**
+**Tagged and published (Latest)** by Daniel; the attestation verifies. #124 did
+the pin follow-up below: the action, ACTION.md, the README and LV-15 now name
+v0.3.0.
 
 Also in #123: the owner approved the `lab-run-5` replay's in-memory LIVE
 relabel on the condition that it stays test-only, and
 `tests/prove/test_no_live_relabel.py` enforces that over `src/fns`.
 
-#### Needs Daniel (v0.3.0)
+#### Done (v0.3.0): the steps as run
 
 **1. Tag v0.3.0 on #123's merge commit** (PowerShell, repository root). The
 release workflow runs on the pushed tag and creates a **draft** release:

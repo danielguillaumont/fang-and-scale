@@ -5,31 +5,109 @@
 [![release](https://img.shields.io/github/v/release/danielguillaumont/fang-and-scale)](https://github.com/danielguillaumont/fang-and-scale/releases/latest)
 [![license](https://img.shields.io/github/license/danielguillaumont/fang-and-scale)](LICENSE)
 [![python](https://img.shields.io/badge/python-3.12-blue)](pyproject.toml)
-[![provenance](https://img.shields.io/badge/release-attested%20(Sigstore)-2ea44f)](#install-and-verify-the-release)
+[![provenance](https://img.shields.io/badge/release-attested%20(Sigstore)-2ea44f)](#try-it-in-2-minutes)
 
-**Unit tests for breach blast radius in Microsoft Entra and Azure.** Declare what a
-compromised workload or agent identity must never reach and what it must still do.
-Fang & Scale maps the paths to that boundary, attacks it, proposes the smallest
-fix, proves the result with signed evidence, and fails CI if it regresses. Scout,
-contain and prove have run live on a lab tenant; harden and the strikes are built
-and tested offline.
+**Unit tests for breach blast radius in Microsoft Entra ID and Azure.**
+
+- **Scout, then contain:** a read-only snapshot, then every path a compromised workload or agent identity has to what its contract says it must never reach.
+- **Harden:** the smallest Terraform change that closes those paths and keeps what the identity must still do.
+- **Prove:** after you apply it, live probes and lab-only strikes as that identity, judged by a separate verifier into signed evidence. CI fails if it regresses.
 
 > [!IMPORTANT]
 > **Authorized use only.** Run it only against a tenant you own or have written
-> permission to test, preferably a dedicated lab tenant like the one `lab/` builds.
-> Report vulnerabilities privately: [SECURITY.md](SECURITY.md).
+> permission to test, such as the lab `lab/` builds. Report vulnerabilities
+> privately: [SECURITY.md](SECURITY.md).
 
-## Why
+## Proven live (M4, 2026-11-28)
+
+On a dedicated lab tenant (Entra ID Free), with a billing agent's identity assumed
+compromised. Relative results only; the evidence is in
+[FINDINGS](docs/FINDINGS.md) and [STATUS](docs/STATUS.md).
+
+| Step | Result |
+| --- | --- |
+| Contain, before the fix | **11 critical findings**: every one of the contract's 11 forbidden operations was reachable; legitimate use intact |
+| S4, the escalation, run live | with the credential the agent added, it signed in as the app it owns and, through that app's Graph permission, granted itself a marker app role that grants nothing (201). Undone (204) and seen gone by the read-only scout |
+| Harden | **2 grants removed** (Graph `Application.ReadWrite.OwnedBy`; Contributor on the resource group): 11 critical to **0**, legitimate use 2 of 2 kept. Terraform: 0 to add, 0 to change, 2 to destroy |
+| Strikes after the fix | **7 of 7** write attempts (D-1 to D-7) denied with 403; nothing left behind |
+| Prove | live, as the compromised identity: **10 `pass`, 3 accepted `inconclusive`, exit 0** within budget |
+| Detect | the KQL rules fired for **all 5 strike types**, about 6 to 36 minutes after each strike (one observation each) |
+
+Both M4 recordings are sanitized, committed and replayed as regression tests
+(`fixtures/lab-run-4`, `fixtures/lab-run-5`). Earlier live runs: scout, contain and
+prove (M1 to M3) on 2026-11-26, and the M4 log path check on 2026-11-27
+(`docs/runbooks/m4-log-path-check.md`); the M4 sessions are in
+`docs/runbooks/m4-live-run.md`. What each fixture proves:
+[Real vs. fixture](docs/GUIDE.md#real-vs-fixture).
+
+## Try it in 2 minutes
+
+Offline: no Azure account, no tenant, no credentials. Python 3.12. Not on PyPI.
+Download the v0.3.0 wheel, check its build provenance attestation, install that
+file, and replay the demo that ships in the package:
+
+```
+gh release download v0.3.0 -R danielguillaumont/fang-and-scale -p "*.whl" -D fns-0.3.0
+gh attestation verify fns-0.3.0/fang_and_scale-0.3.0-py3-none-any.whl -R danielguillaumont/fang-and-scale
+pipx install --python 3.12 fns-0.3.0/fang_and_scale-0.3.0-py3-none-any.whl
+fns demo contain --bundled   # what a compromised billing agent reaches (exit 1: it can)
+fns demo prove --bundled     # freeze assertions, replay probes, verify in a separate process
+fns demo report --bundled    # one offline HTML page: .fns/report.FIXTURE.html
+```
+
+`gh attestation verify` checks that the file was built by this repository's
+`release.yml` from the `v0.3.0` tag, with a Sigstore-signed provenance statement.
+Or install straight from the tag:
+`pipx install --python 3.12 "git+https://github.com/danielguillaumont/fang-and-scale@v0.3.0"`.
+Every line the demos print starts with `FIXTURE`. From a checkout, `uv run fns demo
+contain` replays the recorded M3 lab run instead. Every demo, installed or from a
+checkout: the [quickstart](docs/QUICKSTART.md). For keyless Sigstore signing of
+your own runs (`fns prove --sign sigstore`), add the `sigstore` extra.
+
+## Evidence ladder
+
+Every finding carries the highest rung its evidence reached and a coverage state.
+A `must_not_reach` item passes only when an attempt is observed to fail, every
+modeled path is refuted, and no surface is left uncollected. Anything the tool
+can't model or observe is `inconclusive`, never a pass.
+
+| Rung | Means | Live so far |
+| --- | --- | --- |
+| 1 modeled | the reach model says so, from a snapshot | since M1 |
+| 2 evaluated | Azure's own permission evaluation agrees | M3 and M4 probes |
+| 3 observed | a live, non-destructive attempt saw it (or an after-harden strike denied, 403) | M3 and M4 |
+| 4 logged | the attempt also shows up in the logs | the detection rules fired live in M4; `prove` does not attach log evidence to a finding yet |
+
+Coverage states: `verified`, `evaluated-only`, `modeled-only`, `not-assessed`,
+`out-of-scope`. A contract can accept named items as `inconclusive`, each with a
+written reason; any other inconclusive item is over budget.
+
+## Safety
+
+- **Deny-by-default gate.** Every Azure and Graph request goes through one scope
+  gate that pins the tenant and checks operation, target, URL, budget and expiry.
+  Only `fns strike` writes, only to tagged lab objects, behind a denylist no scope
+  can lift.
+- **Plan-hash approval.** A strike runs only with `--approve <plan-hash>` for the
+  exact plan you read. `fns harden` only writes a diff; `harden --apply` is not built.
+- **Auto-undo.** Every write has an undo that runs whatever happens, and a second,
+  read-only identity checks the result. Anything not confirmed gone exits 5 with
+  the manual step.
+- **Never stores secrets.** Sign-in goes through the Azure CLI or OIDC; secrets are
+  stripped inside the transport, tokens are never written, and fixtures use
+  placeholder GUIDs that a test scans.
+
+The verifier runs in its own process, with no credentials. How each boundary is
+enforced: [ARCHITECTURE](docs/ARCHITECTURE.md). What does not hold:
+[THREAT-MODEL](docs/THREAT-MODEL.md).
+
+## How it works
 
 Workload and agent identities often hold far more than their job needs, and one
 leaked credential turns that surplus into a breach: an app owner adds a secret,
 an app grants itself a role, and a billing agent ends up assigning directory
-roles. Assume the identity is already compromised and ask what it can reach. Then
-prove the fix instead of trusting it: a forbidden item passes only when the model
-finds no path and a live attempt is observed to fail. Anything the tool can't
-model or observe is reported as `inconclusive`, never as a pass.
-
-## What it does in 60 seconds
+roles. Assume the identity is already compromised, ask what it can reach, then
+prove the fix instead of trusting it.
 
 ```mermaid
 flowchart LR
@@ -64,10 +142,10 @@ budget:
   max_critical_reachable: 0
 ```
 
-Try it without a tenant: `fns demo contain --bundled` replays the hand-written demo
-set that ships in the package. This is its real output, abbreviated. It is
-generated by `scripts/render_images.py` and a test keeps it in sync; `[...]` marks
-a cut, and each path step's provenance lines are left out.
+`fns demo contain --bundled` replays the hand-written demo set that ships in the
+package. This is its real output, abbreviated. It is generated by
+`scripts/render_images.py` and a test keeps it in sync; `[...]` marks a cut, and
+each path step's provenance lines are left out.
 
 <!-- demo-output:begin -->
 ```
@@ -108,41 +186,6 @@ ownership chains to directory-wide role assignment. Nothing above was observed:
 every line is rung 1 (modeled) and labelled `FIXTURE`. The full walkthrough, on
 the recorded live lab run, is in the [guide](docs/GUIDE.md#demo-from-a-checkout-no-tenant).
 
-## Proven live
-
-Every live run so far was on one dedicated lab tenant (Entra ID Free). Each is
-recorded, sanitized and replayed as a regression test.
-
-| Milestone | Live run | Result |
-| --- | --- | --- |
-| M1 Scout | 2026-11-26 | read-only snapshot of RBAC, Graph app roles, owners and directory roles, as the read-only scout identity (`fixtures/lab-run-1`) |
-| M2 Contain | 2026-11-26 | 11 critical reachable, 2 inconclusive, exit 1, the same as the replay. PIM `not-applicable` with evidence (no P2 licence). Mutation in the model on that snapshot: 6/8, with two explained survivors (`fixtures/lab-run-2`) |
-| M3 Prove | 2026-11-26 | 14 read-only `GET`/`HEAD` requests as the compromised identity, through the scope gate. Invoices `blob/read` observed allowed: **pass, verified**. Key Vault and payroll reads observed denied, but escalation paths remain, so they still **fail**. Exit 1 (`fixtures/lab-run-3`) |
-| M4 log path | 2026-11-27 | Entra audit and service-principal sign-in logs reach a Log Analytics workspace on Entra ID Free, about 10 to 15 minutes after the event (`docs/FINDINGS.md`) |
-| M4 harden, strikes, detections | 2026-11-28 | `fns harden` proposed two removals: 11 critical reachable to 0, legitimate use kept. Applied, then a live `prove` as the compromised identity: forbidden reads observed denied, invoices read observed allowed, **exit 0 within budget**. Four lab strikes before harden, each detected by its KQL rule with a measured latency; seven after harden, all denied (`fixtures/lab-run-4`, `fixtures/lab-run-5`, both replayed as regression tests) |
-
-What each fixture proves, item by item: [Real vs. fixture](docs/GUIDE.md#real-vs-fixture).
-
-## Evidence ladder
-
-Every finding carries the highest rung its evidence reached and a coverage state.
-A `must_not_reach` item passes only with an observed denial, every modeled path
-refuted, and no open surface (such as uncollected PIM eligibility).
-
-| Rung | Means | Status |
-| --- | --- | --- |
-| 1 modeled | the reach model says so, from a snapshot | live since M1 |
-| 2 evaluated | Azure's own permission evaluation agrees | live in M3 (9 probes) |
-| 3 observed | a live, non-destructive attempt saw it | live in M3 (4 reads: 1 allowed, 3 denied) |
-| 4 logged | the attempt also shows up in the logs | rules written; never run in a workspace |
-
-Coverage states: `verified`, `evaluated-only`, `modeled-only`, `not-assessed`,
-`out-of-scope`. Reports lead with coverage, not a risk score. A contract can
-accept named items as `inconclusive`, each with a written reason; any other
-inconclusive item is over budget. One deliberate limit: `roleAssignments/write`
-on the directory never passes, because the only direct test would be to assign a
-directory role, and the tool never does.
-
 ## Sample report
 
 `fns report` writes one self-contained HTML page: coverage first, then the reach
@@ -154,53 +197,12 @@ opens offline and makes no network request.
 `docs/sample-report/report.FIXTURE.html` is `fns demo report` on the recorded M3
 lab run: a FIXTURE replay, labelled as one. Download it and open it in a browser.
 
-## Install and verify the release
-
-Python 3.12. Not on PyPI. Download the v0.2.0 wheel, check its build provenance
-attestation, then install that file:
-
-```
-gh release download v0.2.0 -R danielguillaumont/fang-and-scale -p "*.whl" -D fns-0.2.0
-gh attestation verify fns-0.2.0/fang_and_scale-0.2.0-py3-none-any.whl -R danielguillaumont/fang-and-scale
-pipx install --python 3.12 fns-0.2.0/fang_and_scale-0.2.0-py3-none-any.whl
-fns demo contain --bundled
-```
-
-`gh attestation verify` checks that the file was built by this repository's
-`release.yml` from the `v0.2.0` tag, with a Sigstore-signed provenance statement.
-Or install straight from the tag:
-`pipx install --python 3.12 "git+https://github.com/danielguillaumont/fang-and-scale@v0.2.0"`.
-For keyless Sigstore signing of your own runs (`fns prove --sign sigstore`), add the
-`sigstore` extra. The [quickstart](docs/QUICKSTART.md) walks through every demo in
-under 5 minutes.
-
-## Safety model
-
-- **Scope gate.** Every Azure and Graph request, page and retry goes through
-  `fns.scope.gate`. It denies by default, pins the tenant (a mismatch exits 4),
-  and checks operations, targets, URLs, budget and expiry.
-- **Writes are denied by default.** Only `fns strike` writes to Azure or Entra:
-  only to Terraform-tagged lab objects, only the planned write forms, and only
-  after `--approve <plan-hash>`. A hard denylist that no scope can lift comes
-  first. Every write has an undo that runs whatever happens, and a second,
-  read-only identity checks the result. `fns harden` only writes a diff;
-  `harden --apply` is not built.
-- **A separate verifier.** `fns verify` runs in its own process with no
-  credentials and judges only the frozen assertions and the journal. Import
-  contracts keep it from importing the prover, the probes or the executor.
-- **No secrets persisted.** Sign-in goes through the Azure CLI or OIDC. Secrets
-  are stripped inside the transport, tokens are never written, and fixtures use
-  placeholder GUIDs that a test scans.
-- **Lab only.** Live commands are meant for a dedicated lab tenant, and anything
-  replayed from a fixture prints `FIXTURE`.
-
-How each boundary is enforced: [ARCHITECTURE](docs/ARCHITECTURE.md). What happens
-when the tool, a fixture, a scope file or tenant data is hostile, including what
-does not hold: [THREAT-MODEL](docs/THREAT-MODEL.md).
+## Exit codes
 
 Exit codes: 0 within budget, 1 contract failed, 2 usage or invalid input,
-3 inconclusive over budget, 4 scope denied, 5 evidence invalid. Exit 1 also
-means that the check a command runs has failed:
+3 inconclusive over budget, 4 scope denied, 5 evidence invalid (for `fns strike`:
+an undo or check not confirmed, `needs-emergency-cleanup`). Exit 1 also means
+that the check a command runs has failed:
 
 - survivors over `--max-survivors` in `fns mutate`;
 - no proposal in `fns harden`;
@@ -266,14 +268,12 @@ not a trusted log, and reports label them `Sigstore STAGING`.
 
 ## Project status
 
-- **v0.2.0 released 2026-11-28** (v0.1.0 on 2026-11-27), with build provenance
-  attestations ([CHANGELOG](CHANGELOG.md)). A personal research project: one maintainer, one
-  lab tenant, public since 2026-11-26.
-- **Ran live:** scout (M1), contain (M2), and prove with probes as the
-  compromised identity (M3), all on 2026-11-26; the M4 log path check on
-  2026-11-27; and M4 itself on 2026-11-28: record mode, harden, the KQL
-  detections, and the strike engine (S1 to S4 before harden, D-1 to D-7
-  after).
+- **v0.3.0 released 2026-11-28** (v0.2.0 the same day, v0.1.0 on 2026-11-27), with
+  build provenance attestations ([CHANGELOG](CHANGELOG.md)). A personal research
+  project: one maintainer, one lab tenant, public since 2026-11-26.
+- **Ran live:** scout, contain and prove (M1 to M3) on 2026-11-26; the M4 log
+  path check on 2026-11-27; M4 on 2026-11-28: record mode, harden, the KQL
+  detections, and the strike engine (S1 to S4 before harden, D-1 to D-7 after).
 - **Built and tested offline only:** mutation testing, the HTML report, the
   GitHub Action from another repository, and the MCP server.
 - **On every push to `main`:** tests on Ubuntu and Windows, the built wheel
@@ -290,7 +290,7 @@ Day-to-day state: `docs/STATUS.md`.
 | M2 Contain | reach engine, escalation rules, settings and PIM collectors | done, live |
 | M3 Prove | freeze, probes, isolated verifier, signed bundle | done, live |
 | M4 Harden + detect | minimizer, record mode, KQL rules, strikes | done, live (2026-11-28): exit gate met (`docs/runbooks/m4-live-run.md`, after the log path check: `docs/runbooks/m4-log-path-check.md`); `fixtures/lab-run-4` and `lab-run-5` replayed as regression tests |
-| M5 Mutation + CI | mutation score, HTML report, GitHub Action | done; v0.2.0 released |
+| M5 Mutation + CI | mutation score, HTML report, GitHub Action | done (v0.2.0) |
 | M6 Strike + agents | Agent ID, the MCP server, an LLM proposer bake-off | started: the read-only MCP server, Agent ID findings `not-assessed`; design notes in `docs/milestones/` |
 
 ## Docs

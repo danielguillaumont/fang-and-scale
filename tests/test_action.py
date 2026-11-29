@@ -190,8 +190,8 @@ def test_dependabot_watches_every_ecosystem_we_pin() -> None:
 
 # The action as other repositories use it (docs/ACTION.md, docs/examples/blast-radius.yml).
 ACTION_DOC = ROOT / "docs" / "ACTION.md"
-RELEASE_SHA = "f35f1377c290a1e74d509b143b34b822c3ed93da"
-"""``git rev-parse "v0.2.0^{commit}"``: the commit v0.2.0 is tagged on (#107's merge).
+RELEASE_SHA = "e0130cedf8dcd7538a520f3707e7845587afc153"
+"""``git rev-parse "v0.3.0^{commit}"``: the commit v0.3.0 is tagged on (#123's merge).
 A literal, because CI checkouts have no tags."""
 EXAMPLE = ROOT / "docs" / "examples" / "blast-radius.yml"
 _ROW = re.compile(r"^\| `([\w-]+)` \| (.+?) \|", re.MULTILINE)
@@ -323,9 +323,9 @@ def test_the_lab_fixture_test_sets_every_variable_the_action_passes() -> None:
         assert f'"{name}"' in lab_test, f"{name} is set by the action but not by the test"
 
 
-def test_every_pin_of_this_action_is_the_v0_2_0_commit() -> None:
+def test_every_pin_of_this_action_is_the_v0_3_0_commit() -> None:
     """Other repositories pin a full commit SHA with the tag in a comment (docs/ACTION.md,
-    "Pinning"); the placeholder is gone now that v0.2.0 exists."""
+    "Pinning"): the latest release, v0.3.0."""
     pin = re.compile(r"uses: danielguillaumont/fang-and-scale@(\S+)( # \S+)?")
     for path in (EXAMPLE, ACTION_DOC):
         text = path.read_text(encoding="utf-8")
@@ -334,5 +334,7 @@ def test_every_pin_of_this_action_is_the_v0_2_0_commit() -> None:
         assert found, path.name
         for ref, comment in found:
             assert re.fullmatch(r"[0-9a-f]{40}", ref), (path.name, ref)
-            assert (ref, comment) == (RELEASE_SHA, " # v0.2.0"), path.name
-    assert f"v0.2.0 is `{RELEASE_SHA}`" in " ".join(ACTION_DOC.read_text(encoding="utf-8").split())
+            assert (ref, comment) == (RELEASE_SHA, " # v0.3.0"), path.name
+    doc = " ".join(ACTION_DOC.read_text(encoding="utf-8").split())
+    assert f"v0.3.0 is `{RELEASE_SHA}`" in doc
+    assert "unchanged since v0.2.0, which is `f35f1377c290a1e74d509b143b34b822c3ed93da`" in doc
