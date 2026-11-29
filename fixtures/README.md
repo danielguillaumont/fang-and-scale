@@ -24,6 +24,7 @@ Five sets are recorded from the live lab:
   collectors (credential metadata, federated credentials, group memberships).
   It has no `contract.fns.yaml` or `probes.json`. Committed after the
   no-real-IDs scan passed on it; its `_idmap.json` stays local (gitignored).
+  Replayed by `tests/fixtures/test_lab_run_4.py`.
 - `lab-run-5`: the M4 session D recording after harden (2026-11-28). The scout's
   snapshot from D4a (`sp-fns-scout`, 0 critical reachable), and `probes.json`
   from D7's live `prove` as `sp-billing-agent`, re-run with `--scout-config`: 12
