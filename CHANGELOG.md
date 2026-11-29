@@ -7,6 +7,13 @@ version may change file formats; each change is listed here.
 
 ## [Unreleased]
 
+### Changed
+
+- The action is pinned to v0.3.0's commit in `docs/examples/blast-radius.yml` and
+  `docs/ACTION.md`, and the README installs and verifies the v0.3.0 wheel. The
+  README leads with the pitch, the M4 live results, an offline two-minute try, the
+  evidence ladder and safety; `docs/STATUS.md` starts with a hand-off (#124).
+
 ## [0.3.0] - 2026-11-28
 
 M4 ran live on the lab tenant (sessions A to D, 2026-11-28) and its exit gate is
