@@ -34,6 +34,11 @@ version may change file formats; each change is listed here.
 - S4's undo, the escalated `DELETE` of the marker assignment, is retried on 403
   or 404 every 10 s for up to 120 s with the token held in memory; a 401 is not
   retried (#112).
+- The blob-access detection rule converts `StorageBlobLogs.StatusCode` with
+  `toint()` before `between (200 .. 299)`: the column is a string, and Sentinel
+  refused the rule with `SEM0208` (M4 session B). The offline KQL evaluator now
+  refuses `between` on a string and models `toint()`, the samples carry the
+  status as a string, and `lab/detections.json` is regenerated (#110).
 
 ## [0.2.0] - 2026-11-28
 
