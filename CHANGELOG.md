@@ -20,7 +20,7 @@ version may change file formats; each change is listed here.
   run). The `lab-run-5` replay pins `harden`'s two removals and option B both
   ways: FIXTURE strike evidence never counts, and with the inputs relabelled
   LIVE in memory the strikes give D7's exit 0 and their absence six
-  `inconclusive` items (#114, #118, #120).
+  `inconclusive` items (#114, #118, #120, #122).
 
 ### Changed
 
