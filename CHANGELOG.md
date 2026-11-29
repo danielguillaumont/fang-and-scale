@@ -7,6 +7,20 @@ version may change file formats; each change is listed here.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-28
+
+M4 ran live on the lab tenant (sessions A to D, 2026-11-28) and its exit gate is
+met. `fns record` turned the workload's logged activity into the contract's
+`must_still_do` items. `fns harden` proposed the two smallest removals (11 critical
+reachable to 0 in the model, legitimate use kept). After they were applied, a live
+`fns prove` as the compromised identity observed the forbidden reads denied and the
+invoices read allowed: exit 0 within the approved budget. All four strikes before
+harden (S1 to S4) were detected by their KQL rules with measured latencies, and the
+seven after harden (D-1 to D-7) were all denied. Both new lab recordings are
+replayed as regression tests. This release is the fixes those runs forced, the
+evidence, and no new permission: verdict semantics, the evidence ladder, coverage
+states and exit codes are unchanged, except that strikes gain exit 5 (#111).
+
 ### Added
 
 - `fns prove --scout-config <dir>` (live only): the `secrets/get` probe's
@@ -21,6 +35,11 @@ version may change file formats; each change is listed here.
   ways: FIXTURE strike evidence never counts, and with the inputs relabelled
   LIVE in memory the strikes give D7's exit 0 and their absence six
   `inconclusive` items (#114, #118, #120, #122).
+- `tests/prove/test_no_live_relabel.py`: fails if any module under `src/fns`
+  ever relabels FIXTURE evidence as LIVE (a copy that changes `mode`, a
+  `"mode": "LIVE"` dict, a relabel helper, or `mode="LIVE"` outside the two places
+  LIVE evidence starts from real calls). The in-memory relabel in the `lab-run-5`
+  replay is approved on that condition: test-only (#123).
 
 ### Changed
 
@@ -30,6 +49,23 @@ version may change file formats; each change is listed here.
   error code, AADSTS number per refused call), each check's `state` (`ok`,
   `differs`, `unconfirmed`) and `manual_cleanup`; older files still validate
   (#111).
+- The no-real-IDs fixture scan lets a credential `key` field hold exactly the
+  strike engine's twelve write keys (`D-1/add-password` and so on), as a whole
+  value; a test plans every strike and must be updated with any new one. `hint`
+  and `customKeyIdentifier` are unchanged (#122).
+- The example workflow and `docs/ACTION.md` pin v0.2.0's commit, and the README
+  downloads, verifies and installs the v0.2.0 wheel (#108, #109).
+- The M4 live runbook, after sessions C and D: `firstSeen` instead of the reserved
+  KQL word `first`; JSON rows counted by enumerating them, which Windows
+  PowerShell 5.1 needs (also in M3's and the log path check's certificate checks,
+  with a test over every runbook); profile-folder deletes retry for up to 2
+  minutes; C6 waits for five alerts; E1b explains exit 5 and `UNCONFIRMED`; D6d is
+  the admin's own check; D7a to D7f run `prove` with `--scout-config` (#113, #116).
+- `docs/FINDINGS.md`, `docs/STATUS.md` and `docs/DECISIONS.md` record sessions C
+  and D with relative results only, and the README's "Proven live" table lists M4
+  (#113, #115, #117). Alert suppression was declined (it would hide a second real
+  event on the same rule); incident grouping is proposed instead, rules unchanged
+  (#115).
 
 ### Fixed
 
@@ -45,7 +81,25 @@ version may change file formats; each change is listed here.
   `toint()` before `between (200 .. 299)`: the column is a string, and Sentinel
   refused the rule with `SEM0208` (M4 session B). The offline KQL evaluator now
   refuses `between` on a string and models `toint()`, the samples carry the
-  status as a string, and `lab/detections.json` is regenerated (#110).
+  status as a string, and `lab/detections.json` is regenerated (#110, #121).
+- `tests/prove/test_live_probes.py` compares probe URLs after parsing them
+  (scheme, host, path, query), not as substrings: CodeQL
+  `py/incomplete-url-substring-sanitization` (#119).
+
+### Not in 0.3.0
+
+- Rows still open in `docs/runbooks/live-validation-backlog.md`: the three
+  optional collectors ran and completed in both M4 scouts (`fixtures/lab-run-4`,
+  `lab-run-5`), but LV-3, LV-5 to LV-8, LV-10 and LV-14 have not run live, and
+  LV-15 (the Action from another repository) is ready and not run.
+- The lab-run-5 replay's option B check relabels the verifier's inputs LIVE in
+  memory, in a test only: FIXTURE strike evidence never counts.
+- Incident grouping for the detection rules is a proposal pending review; the
+  rules are unchanged.
+- Conditional access is not collected: design only, deferred
+  (`docs/proposals/conditional-access.md`).
+- `harden --apply` is not built: you apply the diff yourself.
+- Not published to PyPI. Install from a Git tag (`docs/QUICKSTART.md`).
 
 ## [0.2.0] - 2026-11-28
 
@@ -331,6 +385,7 @@ built and tested offline only (see "Not in 0.1.0").
 - `harden --apply` is not built: you apply the diff yourself.
 - Not published to PyPI. Install from a Git tag (`docs/QUICKSTART.md`).
 
-[Unreleased]: https://github.com/danielguillaumont/fang-and-scale/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/danielguillaumont/fang-and-scale/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/danielguillaumont/fang-and-scale/releases/tag/v0.3.0
 [0.2.0]: https://github.com/danielguillaumont/fang-and-scale/releases/tag/v0.2.0
 [0.1.0]: https://github.com/danielguillaumont/fang-and-scale/releases/tag/v0.1.0
