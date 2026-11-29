@@ -1,5 +1,58 @@
 # Status
 
+## v0.3.0 is prepared, not tagged (#123, 2026-11-28)
+
+Version 0.3.0 in `pyproject.toml` and `uv.lock`; `CHANGELOG.md` folds
+"Unreleased" (#108 to #123) into `## [0.3.0] - 2026-11-28` with a "Not in 0.3.0"
+list; `docs/QUICKSTART.md` installs `@v0.3.0`; the sample report's footer says
+`fns 0.3.0`. `scripts/release_check.py v0.3.0` passes. The README stays on
+v0.2.0 and the action stays pinned to v0.2.0's commit until v0.3.0 exists.
+**Nothing is tagged.**
+
+Also in #123: the owner approved the `lab-run-5` replay's in-memory LIVE
+relabel on the condition that it stays test-only, and
+`tests/prove/test_no_live_relabel.py` enforces that over `src/fns`.
+
+#### Needs Daniel (v0.3.0)
+
+**1. Tag v0.3.0 on #123's merge commit** (PowerShell, repository root). The
+release workflow runs on the pushed tag and creates a **draft** release:
+
+```powershell
+git switch main
+git pull --ff-only
+$sha = git log -1 --format=%H -F --grep "(#123)" --grep "Merge pull request #123 " main
+git log -1 --format="%h %s" $sha               # chore(release): prepare v0.3.0 (#123), or Merge pull request #123 ...
+git merge-base --is-ancestor $sha origin/main; $LASTEXITCODE   # 0: it is on main
+git show "${sha}:pyproject.toml" | Select-String '^version'   # version = "0.3.0"
+uv run python scripts/release_check.py v0.3.0  # release check: ok (the workflow's own check)
+git tag -a v0.3.0 $sha -m "Fang & Scale v0.3.0"
+git push origin v0.3.0
+```
+
+If `$sha` is empty, the subject is not #123's, or the ancestor check is not 0,
+stop: nothing is tagged yet. Then, as for v0.2.0: wait for the `release`
+workflow, review the draft (wheel, sdist, `sbom.cdx.json`, `SHA256SUMS`,
+attestations), and publish it.
+
+**2. After you tag: the pin follow-up PR** (one `docs:` PR, as #108):
+
+1. `git fetch --tags`, then `git rev-parse "v0.3.0^{commit}"`: a 40-hex SHA,
+   equal to `$sha` above (the commit, not the annotated tag object).
+2. `docs/examples/blast-radius.yml` and both `uses:` lines in `docs/ACTION.md`:
+   v0.2.0's SHA becomes v0.3.0's, `# v0.2.0` becomes `# v0.3.0`; ACTION.md's
+   Pinning paragraph names v0.3.0 and its SHA (v0.2.0 stays listed as the release
+   that added `fixture` and `contain-json`).
+3. `tests/test_action.py`: `RELEASE_SHA` is the literal new SHA (CI checkouts
+   have no tags) and every `uses:` of this action must carry `# v0.3.0`.
+4. Once the release is **published** (not before: `gh release download` of a
+   draft works only for you): the README's install section and status line move
+   to v0.3.0, and `tests/test_readme_front.py`'s `PUBLISHED` becomes `"0.3.0"`.
+   If it is still a draft, this step waits for a later PR.
+5. `docs/runbooks/live-validation-backlog.md`: LV-15 says v0.3.0 is pinned.
+6. `CHANGELOG.md` "Unreleased" gets the entry (its PR number must be above 123);
+   STATUS says v0.3.0 is released; a DECISIONS row. Then LV-15 can run.
+
 ## M4 is done: the exit gate is met live (session D, 2026-11-28)
 
 Session D ran on the lab tenant after sessions A to C (relative results only;
@@ -44,15 +97,12 @@ merge:
 
 **DECISIONS:** #116's V6 amendment is approved (2026-11-28), with an owner-review
 row. Approved 2026-11-28 (owner decision): the no-real-IDs scan's `key` check
-allows exactly the strike engine's twelve write keys. Still pending review:
-incident grouping for the detection rules, and the `lab-run-5` replay's
-in-memory LIVE relabel (the method; committing and checking both ways is
-approved).
+allows exactly the strike engine's twelve write keys. The `lab-run-5` replay's
+in-memory LIVE relabel is approved, test-only (#123). Still pending review:
+incident grouping for the detection rules.
 
-**Next:** merge #120 (lab-run-4 replay), then the `lab-run-5` replay PR (it
-is stacked on #120), and #121 (the #110 CHANGELOG entry). Then v0.3.0 prep:
-bump the version, date the CHANGELOG, `scripts/release_check.py`; Daniel
-tags. LV-15 and incident grouping do not block it.
+**Next:** #120 to #122 are merged; v0.3.0 is prepared (the section above).
+LV-15 and incident grouping do not block it.
 
 ## M4 session D: D7a's `secrets/get` fixed offline (#116, 2026-11-28)
 

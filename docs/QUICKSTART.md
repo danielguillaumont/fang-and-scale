@@ -11,19 +11,19 @@ Fang & Scale needs **Python 3.12** (exactly; 3.13 is not supported yet).
 With [pipx](https://pipx.pypa.io/):
 
 ```
-pipx install --python 3.12 "git+https://github.com/danielguillaumont/fang-and-scale@v0.2.0"
+pipx install --python 3.12 "git+https://github.com/danielguillaumont/fang-and-scale@v0.3.0"
 ```
 
 Or with [uv](https://docs.astral.sh/uv/):
 
 ```
-uv tool install --python 3.12 "git+https://github.com/danielguillaumont/fang-and-scale@v0.2.0"
+uv tool install --python 3.12 "git+https://github.com/danielguillaumont/fang-and-scale@v0.3.0"
 ```
 
 Then, in any empty directory:
 
 ```
-fns --version                     # fns 0.2.0
+fns --version                     # fns 0.3.0
 fns demo scout --bundled          # 1. Replay a scout: what the snapshot holds
 fns demo contain --bundled        # 2. What can the compromised identity reach? (exit 1: it can)
 fns demo prove --bundled          # 3. Freeze assertions, replay probes, verify in a separate process
