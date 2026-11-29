@@ -76,6 +76,7 @@ PAY_URL = "https://stpayrolltiin02.blob.core.windows.net/payroll/employees-SYNTH
 INV_URL = "https://stinvoicestiin02.blob.core.windows.net/invoices/invoice-0001-SYNTHETIC.json"
 SECRET_URL = f"{KV}/secrets/{SECRET_NAME}?api-version=7.4"
 LIST_URL = f"{KV}/secrets?api-version=7.4"
+METADATA_URL = f"https://management.azure.com{VAULT}/secrets/{SECRET_NAME}?api-version=2023-07-01"
 CANARY = "zq7Xw9kVb3Rm8Tn2Lp5Hd4Fs6Gj1Ky0C"
 """Stands in for the secret value. It must never appear in anything the run writes."""
 
@@ -146,6 +147,17 @@ SCOUT_APP = "00000000-0000-4000-8000-000000000908"
 
 def scout_cred() -> Cred:
     return Cred(oid=SCOUT, appid=SCOUT_APP)
+
+
+def where(url: str) -> tuple[str, str | None, str, str]:
+    """Scheme, host, path (case-folded, as ARM IDs are) and query: compared parsed,
+    never as substrings (CodeQL py/incomplete-url-substring-sanitization)."""
+    parts = urllib.parse.urlsplit(url)
+    return parts.scheme, parts.hostname, parts.path.lower(), parts.query
+
+
+def to_vault(req: urllib.request.Request) -> bool:
+    return (urllib.parse.urlsplit(req.full_url).hostname or "").endswith(".vault.azure.net")
 
 
 def sender(req: urllib.request.Request) -> str:
@@ -419,7 +431,7 @@ def _probe(
 @pytest.mark.parametrize(
     ("action", "target", "outcome", "sent"),
     [
-        ("secrets/get", VAULT, "denied", [("GET", "management"), ("GET", SECRET_URL)]),
+        ("secrets/get", VAULT, "denied", [("GET", METADATA_URL), ("GET", SECRET_URL)]),
         ("secrets/list", VAULT, "denied", [("GET", LIST_URL)]),
         ("blob/read", PAYROLL, "denied", [("HEAD", PAY_URL)]),
         ("blob/read", INVOICES, "allowed", [("HEAD", INV_URL)]),
@@ -435,7 +447,7 @@ def test_probe_sends_exactly_the_expected_requests(
     assert len(got) == len(sent)
     for (m, u), (em, eu) in zip(got, sent, strict=True):
         assert m == em
-        assert eu in u
+        assert where(u) == where(eu)
     assert CANARY not in obs.detail
 
 
@@ -455,7 +467,7 @@ def test_secret_get_needs_the_synthetic_tag_and_name(metadata: Any, match: str) 
     router = lab_routes(metadata=metadata)
     with pytest.raises(ProbeUnavailableError, match=match):
         _probe(router).observe(_spec("secrets/get", VAULT), "f" * 64)
-    assert all("vault.azure.net" not in r.full_url for r in router.requests)
+    assert not any(to_vault(r) for r in router.requests)
 
 
 def test_secret_get_preflight_failure_sends_no_data_plane_request() -> None:
@@ -520,7 +532,7 @@ def test_after_harden_the_agent_cannot_preflight_so_nothing_is_sent() -> None:
     with pytest.raises(ProbeUnavailableError, match=r"pre-flight HTTP 403: cannot confirm"):
         _probe(router).observe(_spec("secrets/get", VAULT), "f" * 64)
     assert [sender(r) for r in router.requests] == [AGENT]
-    assert all("vault.azure.net" not in r.full_url for r in router.requests)
+    assert not any(to_vault(r) for r in router.requests)
 
 
 def test_after_harden_the_scout_preflights_and_the_agent_is_denied() -> None:
@@ -529,7 +541,7 @@ def test_after_harden_the_scout_preflights_and_the_agent_is_denied() -> None:
     assert (obs.outcome, obs.http_status) == ("denied", 403)
     assert "ForbiddenByRbac" in obs.detail
     meta, get = router.requests
-    assert "management.azure.com" in meta.full_url and sender(meta) == SCOUT
+    assert where(meta.full_url) == where(METADATA_URL) and sender(meta) == SCOUT
     assert get.full_url == SECRET_URL and sender(get) == AGENT  # the GET is the prober's
     assert CANARY not in obs.detail
 
